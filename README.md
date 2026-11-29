@@ -8,17 +8,17 @@ SCORM packaging is intentionally not implemented yet.
 
 | Path | Purpose |
 |---|---|
-| `src/ScormFactory.Core` | UI-independent parsing, validation, rendering and generation (net10.0) |
-| `src/ScormFactory.App` | MAUI app (Windows + Mac Catalyst, net10.0, CommunityToolkit.Maui `FolderPicker`) |
+| `src/ScormFactory.Core` | UI-independent parsing, validation, rendering and generation (net11.0) |
+| `src/ScormFactory.App` | MAUI app (Windows + Mac Catalyst, net11.0, CommunityToolkit.Maui `FolderPicker`) |
 | `tests/ScormFactory.Core.Tests` | xUnit tests for Core |
 | `Samples/` | `sample-course.json`, `Templates/text-page.html`, `Templates/assets/{styles.css,course.js}`, example settings |
 
 ## Prerequisites
 
-- .NET 10 SDK (LTS) – see `global.json`.
+- .NET 11 SDK – see `global.json`.
 - MAUI workload: `dotnet workload install maui` (Windows build needs Windows 10 1809+; Mac Catalyst build needs macOS with Xcode).
 - Core and tests build on any OS: `dotnet test ScormFactory.slnx`.
-- App: `dotnet build src/ScormFactory.App -f net10.0-maccatalyst` (macOS) or `-f net10.0-windows10.0.19041.0` (Windows).
+- App: `dotnet build src/ScormFactory.App -f net11.0-maccatalyst` (macOS) or `-f net11.0-windows10.0.19041.0` (Windows).
   The app is deliberately not part of `ScormFactory.slnx` so Core/tests build without MAUI.
 
 ## Template folder configuration (fixed, not chosen by the user)
@@ -90,7 +90,7 @@ documents; do not assume a JavaScript runtime stays initialized after changing p
 
 ## Implemented vs. verified
 
-- **Verified (Linux, .NET 10 SDK):** Core library and its 16 xUnit tests pass (`dotnet test ScormFactory.slnx`).
+- **Verified (Linux, .NET 11 SDK):** Core library and its 16 xUnit tests pass (`dotnet test ScormFactory.slnx`).
 - **Implemented but NOT built or run:** the MAUI app, folder picker, macOS security-scoped bookmarks, entitlements,
   file/folder opening on Windows and Mac Catalyst. The MAUI workloads were not available in the authoring
   environment, so **no Windows or macOS build/run testing was performed**. Expect to fix small compile issues on first build.
