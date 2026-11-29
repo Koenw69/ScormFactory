@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="ScormFactory.App.MainPage">
+    <Grid Padding="16" RowSpacing="10" RowDefinitions="Auto,*,Auto,Auto,Auto,Auto,*">
+        <Label Grid.Row="0" Text="Course JSON" FontAttributes="Bold" />
+        <Editor x:Name="JsonEditor" Grid.Row="1" MinimumHeightRequest="220"
+                AutomationId="JsonEditor" FontFamily="Courier New" />
+
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <Label x:Name="OutputFolderLabel" Text="Output folder: (not selected)" VerticalOptions="Center" LineBreakMode="MiddleTruncation" />
+            <Button x:Name="ChooseButton" Grid.Column="1" Text="Choose Output Folder" Clicked="OnChooseFolder" />
+        </Grid>
+        <Label x:Name="TemplateFolderLabel" Grid.Row="3" FontSize="12" TextColor="Gray" />
+
+        <HorizontalStackLayout Grid.Row="4" Spacing="8">
+            <Button x:Name="GenerateButton" Text="Generate" Clicked="OnGenerate" />
+            <Button x:Name="OpenCourseButton" Text="Open Course" Clicked="OnOpenCourse" IsEnabled="False" />
+            <Button x:Name="OpenFolderButton" Text="Open Latest Version Folder" Clicked="OnOpenFolder" IsEnabled="False" />
+            <ActivityIndicator x:Name="Busy" IsRunning="False" />
+        </HorizontalStackLayout>
+
+        <Label Grid.Row="5" Text="Status (select text to copy)" FontAttributes="Bold" />
+        <Editor x:Name="StatusEditor" Grid.Row="6" IsReadOnly="True" MinimumHeightRequest="140" AutomationId="StatusEditor" />
+    </Grid>
+</ContentPage>

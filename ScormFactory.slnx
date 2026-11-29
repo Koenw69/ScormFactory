@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ScormFactory.Core/ScormFactory.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ScormFactory.Core.Tests/ScormFactory.Core.Tests.csproj" />
+  </Folder>
+</Solution>
