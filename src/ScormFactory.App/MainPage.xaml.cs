@@ -71,6 +71,7 @@ public partial class MainPage : ContentPage
             {
                 _latestIndex = result.IndexPath;
                 _latestFolder = result.VersionFolder;
+                PackageButton.IsEnabled = true;
                 OpenCourseButton.IsEnabled = OpenFolderButton.IsEnabled = true;
                 var lines = new List<string> { $"Success: course generated in {result.VersionFolder}" };
                 lines.AddRange(result.Warnings.Select(w => "Warning: " + w));
@@ -84,6 +85,30 @@ public partial class MainPage : ContentPage
         catch (Exception ex)
         {
             SetStatus($"Generation failed: {ex.Message}");
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async void OnCreateScormPackage(object? sender, EventArgs e)
+    {
+        var latestFolder = _latestFolder;
+        if (latestFolder is null) return;
+
+        SetBusy(true);
+        try
+        {
+            var packagePath = Path.Combine(
+                Path.GetDirectoryName(latestFolder)!,
+                Path.GetFileName(latestFolder) + "-scorm12.zip");
+            var createdPath = await Task.Run(() => Scorm12Packager.CreatePackage(latestFolder, packagePath));
+            SetStatus($"SCORM 1.2 package created: {createdPath}");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"SCORM packaging failed: {ex.Message}");
         }
         finally
         {
@@ -110,6 +135,7 @@ public partial class MainPage : ContentPage
         Busy.IsRunning = busy;
         GenerateButton.IsEnabled = !busy;
         ChooseButton.IsEnabled = !busy;
+        PackageButton.IsEnabled = !busy && _latestFolder is not null;
     }
 
     private void SetStatus(string message) => StatusEditor.Text = message;

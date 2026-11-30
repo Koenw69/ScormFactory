@@ -1,4 +1,6 @@
+using System.IO.Compression;
 using System.Text.Json;
+using System.Xml.Linq;
 using ScormFactory.Core;
 using Xunit;
 
@@ -80,6 +82,33 @@ public sealed class GeneratorTests : IDisposable
         var meta = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "course-metadata.json"))).RootElement;
         Assert.Equal("index.html", meta.GetProperty("pages")[0].GetProperty("file").GetString());
         Assert.Equal("summary.html", meta.GetProperty("pages")[1].GetProperty("file").GetString());
+    }
+
+    [Fact]
+    public async Task CreatesScorm12ZipWithRootManifestAndSingleScoResource()
+    {
+        var generated = await Gen(SampleJson());
+        Assert.True(generated.Success, string.Join("; ", generated.Errors));
+        var packagePath = Path.Combine(_output, "course-scorm12.zip");
+
+        Assert.Equal(packagePath, Scorm12Packager.CreatePackage(generated.VersionFolder!, packagePath));
+        Assert.Equal(packagePath, Scorm12Packager.CreatePackage(generated.VersionFolder!, packagePath));
+
+        using var archive = ZipFile.OpenRead(packagePath);
+        Assert.Contains(archive.Entries, entry => entry.FullName == "imsmanifest.xml");
+        Assert.Contains(archive.Entries, entry => entry.FullName == "index.html");
+        Assert.Contains(archive.Entries, entry => entry.FullName == "summary.html");
+        Assert.Contains(archive.Entries, entry => entry.FullName == "course.js");
+
+        using var manifestStream = archive.GetEntry("imsmanifest.xml")!.Open();
+        var manifest = XDocument.Load(manifestStream);
+        XNamespace imscp = "http://www.imsproject.org/xsd/imscp_rootv1p1p2";
+        XNamespace adlcp = "http://www.adlnet.org/xsd/adlcp_rootv1p2";
+        Assert.Equal("1.2", manifest.Root!.Element(imscp + "metadata")!.Element(imscp + "schemaversion")!.Value);
+        var resource = manifest.Root.Element(imscp + "resources")!.Element(imscp + "resource")!;
+        Assert.Equal("sco", resource.Attribute(adlcp + "scormtype")!.Value);
+        Assert.Equal("index.html", resource.Attribute("href")!.Value);
+        Assert.Equal("summary.html", resource.Elements(imscp + "file").Single(e => e.Attribute("href")!.Value == "summary.html").Attribute("href")!.Value);
     }
 
     [Fact]
