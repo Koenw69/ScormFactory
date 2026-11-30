@@ -17,8 +17,10 @@ SCORM packaging is intentionally not implemented yet.
 
 - .NET 11 SDK – see `global.json`.
 - MAUI workload: `dotnet workload install maui` (Windows build needs Windows 10 1809+; Mac Catalyst build needs macOS with Xcode).
+- For Windows builds in Visual Studio, install the **MSVC C++ x64/x86 build tools** individual component using Visual Studio Installer.
 - Core and tests build on any OS: `dotnet test ScormFactory.slnx`.
 - App: `dotnet build src/ScormFactory.App -f net11.0-maccatalyst` (macOS) or `-f net11.0-windows10.0.19041.0` (Windows).
+  In Visual Studio on Windows, select the Windows framework and **Windows Machine** as the debug target, not Mac Catalyst.
   The app is deliberately not part of `ScormFactory.slnx` so Core/tests build without MAUI.
 
 ## Template folder configuration (fixed, not chosen by the user)
