@@ -15,6 +15,7 @@
 
         <HorizontalStackLayout Grid.Row="4" Spacing="8">
             <Button x:Name="GenerateButton" Text="Generate" Clicked="OnGenerate" />
+            <Button x:Name="PackageButton" Text="Create SCORM 1.2 ZIP" Clicked="OnCreateScormPackage" IsEnabled="False" />
             <Button x:Name="OpenCourseButton" Text="Open Course" Clicked="OnOpenCourse" IsEnabled="False" />
             <Button x:Name="OpenFolderButton" Text="Open Latest Version Folder" Clicked="OnOpenFolder" IsEnabled="False" />
             <ActivityIndicator x:Name="Busy" IsRunning="False" />

@@ -1,8 +1,8 @@
 # SCORM Factory
 
 A .NET MAUI desktop app (Windows and Mac Catalyst) that generates a multi-page HTML course from JSON and
-local HTML templates. Every page is a **separate HTML file** (no single-page app, no hidden sections).
-SCORM packaging is intentionally not implemented yet.
+local HTML templates, then packages it as a SCORM 1.2 ZIP. Every page is a **separate HTML file** (no
+single-page app, no hidden sections).
 
 ## Layout
 
@@ -18,10 +18,10 @@ SCORM packaging is intentionally not implemented yet.
 - .NET 11 SDK – see `global.json`.
 - MAUI workload: `dotnet workload install maui` (Windows build needs Windows 10 1809+; Mac Catalyst build needs macOS with Xcode).
 - For Windows builds in Visual Studio, install the **MSVC C++ x64/x86 build tools** individual component using Visual Studio Installer.
-- Core and tests build on any OS: `dotnet test ScormFactory.slnx`.
+- Core tests build on any OS: `dotnet test tests/ScormFactory.Core.Tests/ScormFactory.Core.Tests.csproj`.
 - App: `dotnet build src/ScormFactory.App -f net11.0-maccatalyst` (macOS) or `-f net11.0-windows10.0.19041.0` (Windows).
   In Visual Studio on Windows, select the Windows framework and **Windows Machine** as the debug target, not Mac Catalyst.
-  The app is deliberately not part of `ScormFactory.slnx` so Core/tests build without MAUI.
+  The solution includes the app, so a full-solution build may require the relevant MAUI workloads.
 
 ## Template folder configuration (fixed, not chosen by the user)
 
@@ -57,13 +57,15 @@ setting**. If access is missing the app reports it instead of failing silently.
 1. Install the sample templates and set the template path (above), build and run the app.
 2. The editor is pre-filled with the sample JSON (`Samples/sample-course.json`). Click **Choose Output Folder**
    (must not be the template folder or inside it).
-3. Click **Generate**, then **Open Course**. Next/Previous move between `index.html` and `summary.html`.
+3. Click **Generate**, then **Create SCORM 1.2 ZIP**. **Open Course** previews the generated HTML; Next/Previous
+   move between `index.html` and `summary.html`.
 
 ## Output structure and versioning
 
 ```
 <output-root>/version-<yyyyMMdd-HHmmssfff>/
   index.html  summary.html  styles.css  course.js  course-metadata.json
+<output-root>/version-<yyyyMMdd-HHmmssfff>-scorm12.zip
 ```
 
 Every generation creates a new folder; previous versions are never touched. All pages are validated and
@@ -81,19 +83,30 @@ Only one generation runs at a time. The first page is always `index.html`; other
   - `{{system.courseTitle}}`, `{{system.language}}` (use in `lang`), `{{system.pagePosition}}` (“Page X of Y”),
     `{{system.navigation}}` (the only trusted-HTML value, generated from page order).
 - Navigation: first page Next; middle Previous + Next; last Previous + **Finish course** button; single page only Finish.
-- **Finish course** calls the one handler in `course.js`: `window.markCourseComplete()` if an integration provides it,
-  otherwise it shows “Course finished in preview mode. No LMS completion was recorded.” Nothing is stored in local storage.
+- **Finish course** calls the one handler in `course.js`: `window.markCourseComplete()` when the SCORM runtime is
+  available, otherwise it shows “Course finished in preview mode. No LMS completion was recorded.” Runtime
+  lifecycle state is kept in tab-scoped session storage.
 
-## Still to add for SCORM
+## Creating a SCORM 1.2 package
 
-SCORM runtime/API calls, `imsmanifest.xml`, ZIP packaging, and a `window.markCourseComplete` integration.
-Future SCORM integration must explicitly handle runtime lifecycle across navigation between separate HTML
-documents; do not assume a JavaScript runtime stays initialized after changing pages.
+After generating a course, click **Create SCORM 1.2 ZIP**. The app creates
+`<version-folder-name>-scorm12.zip` beside the generated course folder. The ZIP contains `imsmanifest.xml`
+at its root and declares the course as one SCO, with `index.html` as the launch page.
+
+The shared `course.js` searches the LMS window hierarchy for the SCORM 1.2 `API`, initializes the runtime
+once, and uses tab-scoped session state to preserve that initialized session while the separate HTML pages
+load. The Finish course button records `cmi.core.lesson_status=completed`, commits, then finishes the runtime.
+Leaving the course before completion commits and finishes without marking it complete. Open a generated course
+directly in a browser to preview it; without an LMS API, completion remains preview-only.
+
+This package targets SCORM 1.2 and assumes the LMS exposes its standard API object through the launch window's
+parent or opener. Validate the ZIP in the target LMS; behavior when an LMS uses a non-standard launch setup
+depends on that LMS.
 
 ## Implemented vs. verified
 
-- **Verified (Linux, .NET 11 SDK):** Core library and its 16 xUnit tests pass (`dotnet test ScormFactory.slnx`).
+- **Verified (Linux, .NET 11 SDK):** Core library and its 17 xUnit tests pass using the Core test project command above.
 - **Implemented but NOT built or run:** the MAUI app, folder picker, macOS security-scoped bookmarks, entitlements,
   file/folder opening on Windows and Mac Catalyst. The MAUI workloads were not available in the authoring
   environment, so **no Windows or macOS build/run testing was performed**. Expect to fix small compile issues on first build.
-- Not verified in a browser: generated pages and `course.js` behaviour (only checked via string assertions).
+- SCORM runtime lifecycle was exercised with a Node.js harness, but the package has not been validated in an LMS.
