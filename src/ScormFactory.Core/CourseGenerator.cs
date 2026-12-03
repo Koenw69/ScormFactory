@@ -101,6 +101,25 @@ public sealed class CourseGenerator
                 else
                     assets[asset] = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
             }
+            var assetsFolder = Path.Combine(templateFolder, AssetsFolderName);
+            if (Directory.Exists(assetsFolder))
+            {
+                var assetNames = new HashSet<string>(assets.Keys, StringComparer.OrdinalIgnoreCase);
+                foreach (var path in Directory.EnumerateFiles(assetsFolder).OrderBy(p => p, StringComparer.Ordinal))
+                {
+                    if (!Path.GetExtension(path).Equals(".js", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    var name = Path.GetFileName(path);
+                    if (assets.ContainsKey(name))
+                        continue;
+                    if (!assetNames.Add(name))
+                    {
+                        errors.Add($"Shared asset '{name}' collides with another asset filename.");
+                        continue;
+                    }
+                    assets[name] = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
+                }
+            }
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {

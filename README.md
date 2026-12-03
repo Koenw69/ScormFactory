@@ -44,6 +44,11 @@ The shipped file leaves both empty; the app then shows a clear "not configured" 
 ```
 
 A page's `templateId` resolves to `<template-folder>/<templateId>.html`. Templates are never modified.
+`styles.css` and `course.js` are required. Any additional JavaScript files directly in `assets` (for example
+`scorm.js`) are also copied into each generated course and included in its SCORM ZIP and manifest. Reference
+them explicitly in the HTML templates using their root-level names, such as
+`<script src="scorm.js" defer></script>`; files are not loaded automatically. Asset filenames must be unique
+ignoring case. Subdirectories and non-JavaScript extra assets are not copied.
 
 **macOS (sandbox):** a stored path does not grant access. `Platforms/MacCatalyst/Entitlements.plist` enables
 the app sandbox, `files.user-selected.read-write` and `files.bookmarks.app-scope`. The chosen output folder is
@@ -105,7 +110,7 @@ depends on that LMS.
 
 ## Implemented vs. verified
 
-- **Verified (Linux, .NET 11 SDK):** Core library and its 17 xUnit tests pass using the Core test project command above.
+- **Verified (Linux, .NET 11 SDK):** Core library and its xUnit tests pass using the Core test project command above.
 - **Implemented but NOT built or run:** the MAUI app, folder picker, macOS security-scoped bookmarks, entitlements,
   file/folder opening on Windows and Mac Catalyst. The MAUI workloads were not available in the authoring
   environment, so **no Windows or macOS build/run testing was performed**. Expect to fix small compile issues on first build.

@@ -112,6 +112,48 @@ public sealed class GeneratorTests : IDisposable
     }
 
     [Fact]
+    public async Task AdditionalJavaScriptAssetsAreCopiedAndDeclaredInPackage()
+    {
+        File.WriteAllText(Path.Combine(_templates, "assets", "scorm.js"), "window.scormLoaded = true;");
+        File.WriteAllText(Path.Combine(_templates, "assets", "other.js"), "window.otherLoaded = true;");
+        var templatePath = Path.Combine(_templates, "text-page.html");
+        File.WriteAllText(templatePath, File.ReadAllText(templatePath).Replace(
+            "<script src=\"course.js\" defer></script>",
+            "<script src=\"course.js\" defer></script>\n  <script src=\"scorm.js\" defer></script>"));
+
+        var generated = await Gen(SampleJson());
+        Assert.True(generated.Success, string.Join("; ", generated.Errors));
+        Assert.Contains("src=\"scorm.js\"", File.ReadAllText(generated.IndexPath!));
+        Assert.Equal("window.scormLoaded = true;", File.ReadAllText(Path.Combine(generated.VersionFolder!, "scorm.js")));
+        var packagePath = Path.Combine(_output, "course.zip");
+        Scorm12Packager.CreatePackage(generated.VersionFolder!, packagePath);
+
+        using var archive = ZipFile.OpenRead(packagePath);
+        using var manifestStream = archive.GetEntry("imsmanifest.xml")!.Open();
+        var manifest = XDocument.Load(manifestStream);
+        XNamespace imscp = "http://www.imsproject.org/xsd/imscp_rootv1p1p2";
+        var files = manifest.Descendants(imscp + "file").Select(e => e.Attribute("href")!.Value).ToArray();
+        foreach (var name in new[] { "scorm.js", "other.js" })
+        {
+            Assert.NotNull(archive.GetEntry(name));
+            Assert.Contains(name, files);
+        }
+    }
+
+    [Fact]
+    public async Task CaseInsensitiveAssetCollisionFailsBeforeWriting()
+    {
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+            return;
+
+        File.WriteAllText(Path.Combine(_templates, "assets", "COURSE.JS"), "other");
+        var result = await Gen(SampleJson());
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, e => e.Contains("collides"));
+        Assert.Empty(Directory.GetDirectories(_output));
+    }
+
+    [Fact]
     public async Task MiddlePageHasPreviousAndNext_SinglePageOnlyFinish()
     {
         var r = await Gen(Json(("a", "A"), ("b", "B"), ("c", "C")));
