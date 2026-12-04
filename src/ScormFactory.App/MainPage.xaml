@@ -59,6 +59,9 @@
                 <Button x:Name="PreviewButton" AutomationId="PreviewButton" Text="Refresh Preview" Clicked="OnRefreshPreview" IsEnabled="False" />
                 <Button x:Name="ValidateButton" AutomationId="ValidateButton" Text="Validate" Clicked="OnValidateProject" IsEnabled="False" />
                 <Button x:Name="ExportButton" AutomationId="ExportButton" Text="Export" Clicked="OnGenerate" IsEnabled="False" />
+                <Button x:Name="PackageButton" AutomationId="PackageButton" Text="SCORM ZIP"
+                        Clicked="OnCreateScormPackage" IsEnabled="False"
+                        SemanticProperties.Hint="Package the most recently generated course as a SCORM 1.2 ZIP." />
                 <Button x:Name="ReportsButton" Text="Reports" IsEnabled="False" />
                 <ActivityIndicator x:Name="Busy" AutomationId="BusyIndicator" IsRunning="False" VerticalOptions="Center"
                                    SemanticProperties.Description="Work in progress" />

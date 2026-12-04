@@ -38,8 +38,8 @@ until completed on their respective platforms.
 - [ ] Validate an unavailable or unsuitable output folder; confirm the issue is reported and the project
       remains usable.
 - [ ] Generate the course, open the generated HTML, and confirm page navigation and completion behavior.
-- [ ] Create the SCORM 1.2 ZIP. Confirm `imsmanifest.xml` is at the archive root and `index.html` is the
-      launch page.
+- [ ] Click **SCORM ZIP** in the toolbar. Confirm `imsmanifest.xml` is at the archive root and `index.html`
+      is the launch page. Confirm the toolbar action is disabled before generation and enabled afterward.
 - [ ] Generate again and confirm a new version is created without changing or deleting the earlier version.
 - [ ] Use **Open Output Folder** and confirm the generated files are accessible.
 - [ ] Close and reopen the project from Recent Projects; remove its recent entry and confirm the project
