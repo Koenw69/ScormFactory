@@ -69,7 +69,7 @@ saved to that same file when changed, for example `"projectSettings": { "outputF
 Existing project JSON without this section remains supported.
 Generation still creates a new version folder beneath the selected project-specific output folder.
 
-## IDE workspace (Phases 1–2)
+## IDE workspace (Phases 1–3)
 
 The app now opens in an IDE-style shell with File, Edit, Project, View, Tools and Help menus, a quick-action
 toolbar, activity bar, resizable workspace panels and a status bar. Existing project open/recent-project,
@@ -85,9 +85,21 @@ Page titles come from non-blank `content.title` when present; otherwise the page
 is shown as **Not checked** and media as **Unavailable**: the project-open parser is not a page validation
 or media availability check. The current schema has no chapters, so none are invented.
 
-JSON editing, embedded preview, validation, Save/Save As, Templates, Media, Components and Reports remain
-later-phase work. Their controls are disabled or explicitly marked as planned; navigation does not edit
-project pages or add project data.
+Selecting a page opens it in a document tab. Multiple pages can remain open independently. The JSON editor
+shows one page fragment at a time; valid edits update the in-memory project, while invalid edits leave the
+last valid page in place and prevent saving. Save checks that the project file has not changed externally
+and writes atomically. Page fragments retain unknown properties; edits cannot change the page ID. Save As
+uses the platform file saver and changes the active project only after the saved file can be reopened.
+Unsaved changes are indicated in tabs and the status bar; Close Project and File > Exit offer Save, Discard
+or Cancel.
+
+The editor uses the built-in MAUI text editor with a numbered gutter, search, copy/paste and bounded undo/
+redo. Syntax coloring is not available in this control and is deferred until a compatible editor can be
+validated for both supported desktop targets. The native window close button is not intercepted yet; use
+File > Exit to receive the unsaved-changes prompt.
+
+Embedded learner preview, validation commands, Templates, Media, Components and Reports remain later-phase
+work. Their controls remain disabled or explicitly marked as planned.
 
 ## Running the two-page example
 
@@ -142,8 +154,8 @@ depends on that LMS.
 
 ## Implemented vs. verified
 
-- **Verified (Linux, .NET 11 SDK):** Core library and all 36 xUnit tests, including workspace-state and project-navigation tests, pass using the Core test project command above.
+- **Verified (Linux, .NET 11 SDK):** Core library and all 42 xUnit tests, including page-fragment save, conflict detection, workspace state and project navigation, pass using the Core test project command above.
 - **Phase 1 user check:** The user reported that the application opened without errors and looked good; the platform and other workflows were not specified.
-- **Phase 2 not yet built or run on desktop:** The Linux environment is missing MAUI workloads (`maui-tizen` and `wasm-tools`).
-  Windows and Mac Catalyst build and navigation smoke tests remain outstanding.
+- **Phases 2–3 not yet built or run on desktop:** The Linux environment is missing MAUI workloads (`maui-tizen` and `wasm-tools`).
+  Windows and Mac Catalyst build and editor/save workflow smoke tests remain outstanding.
 - SCORM runtime lifecycle was exercised with a Node.js harness, but the package has not been validated in an LMS.

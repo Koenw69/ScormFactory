@@ -44,6 +44,95 @@ public sealed class ProjectManagementTests : IDisposable
     }
 
     [Fact]
+    public async Task PageUpdateAndSavePreserveUnknownAndUnrelatedProjectData()
+    {
+        var path = Path.Combine(_root, "page-edit.json");
+        var original = """
+            {
+              "schemaVersion": "1.0",
+              "metadata": { "owner": "author", "flag": true },
+              "course": { "title": "Course", "identifier": "course", "language": "en" },
+              "pages": [
+                { "id": "one", "templateId": "text-page", "customPage": { "keep": 5 },
+                  "content": { "body": "Before", "unknown": "keep" } },
+                { "id": "two", "templateId": "text-page", "content": { "body": "Untouched" } }
+              ]
+            }
+            """;
+        await File.WriteAllTextAsync(path, original);
+        var project = await _projects.OpenAsync(path);
+        var fragment = _projects.GetPageJson(project, "one");
+        Assert.Contains("\"customPage\"", fragment);
+
+        var changedPage = """
+            {"id":"one","templateId":"new-template","customPage":{"keep":5},
+             "content":{"body":"After","unknown":"keep","added":"value"}}
+            """;
+        var edited = _projects.UpdatePage(project, "one", changedPage);
+
+        Assert.Equal(original, await File.ReadAllTextAsync(path));
+        Assert.Equal("Before", project.Course.Pages[0].Content["body"]);
+        Assert.Equal("After", edited.Course.Pages[0].Content["body"]);
+        Assert.Equal("Untouched", edited.Course.Pages[1].Content["body"]);
+
+        var saved = await _projects.SaveAsync(edited);
+        var reloaded = await _projects.OpenAsync(path);
+        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(path));
+        var pages = document.RootElement.GetProperty("pages");
+        Assert.Equal("After", reloaded.Course.Pages[0].Content["body"]);
+        Assert.Equal("Untouched", reloaded.Course.Pages[1].Content["body"]);
+        Assert.Equal("author", document.RootElement.GetProperty("metadata").GetProperty("owner").GetString());
+        Assert.True(document.RootElement.GetProperty("metadata").GetProperty("flag").GetBoolean());
+        Assert.Equal(5, pages[0].GetProperty("customPage").GetProperty("keep").GetInt32());
+        Assert.Equal("keep", pages[0].GetProperty("content").GetProperty("unknown").GetString());
+        Assert.Equal("value", pages[0].GetProperty("content").GetProperty("added").GetString());
+        Assert.Equal(saved.Json, saved.OriginalJson);
+    }
+
+    [Fact]
+    public async Task InvalidPageEditCannotReplaceModelOrWriteProject()
+    {
+        var path = Path.Combine(_root, "invalid-page-edit.json");
+        var original = """
+            {"schemaVersion":"1.0","course":{"title":"Course","identifier":"course","language":"en"},
+             "pages":[{"id":"one","templateId":"text-page","content":{"body":"Before"}}]}
+            """;
+        await File.WriteAllTextAsync(path, original);
+        var project = await _projects.OpenAsync(path);
+
+        Assert.Throws<CourseValidationException>(() => _projects.UpdatePage(project, "one", "{ invalid"));
+        Assert.Throws<CourseValidationException>(() => _projects.UpdatePage(project, "one", """
+            {"id":"one","templateId":"text-page","content":{"body":42}}
+            """));
+        Assert.Throws<CourseValidationException>(() => _projects.UpdatePage(project, "one", """
+            {"id":"renamed","templateId":"text-page","content":{"body":"changed"}}
+            """));
+        Assert.Equal("Before", project.Course.Pages[0].Content["body"]);
+        Assert.Equal(original, await File.ReadAllTextAsync(path));
+    }
+
+    [Fact]
+    public async Task PageSaveDetectsExternalChangesAndRetainsDirtyModel()
+    {
+        var path = Path.Combine(_root, "external-page-edit.json");
+        var original = """
+            {"schemaVersion":"1.0","course":{"title":"Course","identifier":"course","language":"en"},
+             "pages":[{"id":"one","templateId":"text-page","content":{"body":"Before"}}]}
+            """;
+        await File.WriteAllTextAsync(path, original);
+        var project = await _projects.OpenAsync(path);
+        var edited = _projects.UpdatePage(project, "one", """
+            {"id":"one","templateId":"text-page","content":{"body":"In memory"}}
+            """);
+        await File.WriteAllTextAsync(path, original + Environment.NewLine);
+
+        var error = await Assert.ThrowsAsync<IOException>(() => _projects.SaveAsync(edited));
+        Assert.Contains("changed since it was opened", error.Message);
+        Assert.Equal("In memory", edited.Course.Pages[0].Content["body"]);
+        Assert.Equal(original + Environment.NewLine, await File.ReadAllTextAsync(path));
+    }
+
+    [Fact]
     public async Task ExistingProjectWithoutSettingsStillOpens()
     {
         var path = Path.Combine(_root, "legacy.json");

@@ -1,5 +1,6 @@
 using ScormFactory.App.Services;
 using ScormFactory.Core;
+using CommunityToolkit.Maui.Storage;
 
 namespace ScormFactory.App;
 
@@ -22,6 +23,7 @@ public partial class MainPage : ContentPage
     private bool _courseExpanded = true;
     private bool _updatingPageList;
     private bool _navigationReady;
+    private bool _loadingEditor;
 
     public MainPage(
         CourseGenerator generator, IFolderAccess folders, IFileOpener opener,
@@ -81,6 +83,12 @@ public partial class MainPage : ContentPage
 
     private async Task LoadProjectAsync(string path, bool remember)
     {
+        if (_workspace.CurrentProject is not null)
+        {
+            if (string.Equals(Path.GetFullPath(path), _workspace.CurrentProject.FilePath, StringComparison.OrdinalIgnoreCase))
+                return;
+            if (!await ConfirmUnsavedChangesAsync()) return;
+        }
         if (remember) await _projectAccess.RememberAccessAsync(path);
         else await _projectAccess.RestoreAccessAsync(path);
         if (!File.Exists(path))
@@ -115,8 +123,9 @@ public partial class MainPage : ContentPage
         UpdateCommandState();
     }
 
-    private void OnCloseProject(object? sender, EventArgs e)
+    private async void OnCloseProject(object? sender, EventArgs e)
     {
+        if (!await ConfirmUnsavedChangesAsync()) return;
         _workspace.SetProject(null);
         _latestFolder = _latestIndex = null;
         RefreshNavigation(resetSearch: true);
@@ -189,6 +198,8 @@ public partial class MainPage : ContentPage
     {
         var project = _workspace.CurrentProject;
         if (project is null) return;
+        if (_workspace.HasUnsavedChanges && !await SaveProjectAsync()) return;
+        project = _workspace.CurrentProject!;
         try
         {
             var picked = await _folders.PickOutputRootAsync();
@@ -207,6 +218,96 @@ public partial class MainPage : ContentPage
         UpdateCommandState();
     }
 
+    private async void OnSaveProject(object? sender, EventArgs e) => await SaveProjectAsync();
+
+    private async Task<bool> SaveProjectAsync()
+    {
+        var project = _workspace.CurrentProject;
+        if (project is null) return false;
+        var invalidDocument = _workspace.Documents.FirstOrDefault(document => document.ValidationError is not null);
+        if (invalidDocument is not null)
+        {
+            SetStatus($"Cannot save while page '{invalidDocument.PageId}' has invalid JSON or page data.", isError: true);
+            return false;
+        }
+
+        if (_workspace.IsBusy) return false;
+        SetBusy(true);
+        try
+        {
+            _workspace.MarkSaved(await _projects.SaveAsync(project));
+            RefreshNavigation();
+            SetStatus($"Project saved: {_workspace.CurrentProject!.FilePath}");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not save project: {ex.Message}", isError: true);
+            return false;
+        }
+        finally { SetBusy(false); }
+    }
+
+    private async void OnSaveAsProject(object? sender, EventArgs e)
+    {
+        var project = _workspace.CurrentProject;
+        if (project is null) return;
+        if (_workspace.Documents.Any(document => document.ValidationError is not null))
+        {
+            SetStatus("Cannot save while a page has invalid JSON or page data.", isError: true);
+            return;
+        }
+
+        if (_workspace.IsBusy) return;
+        SetBusy(true);
+        try
+        {
+            var fileName = Path.GetFileName(project.FilePath);
+            using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(project.Json));
+            var result = await FileSaver.Default.SaveAsync(project.Folder, fileName, stream);
+            if (!result.IsSuccessful)
+            {
+                if (result.Exception is not null) throw result.Exception;
+                SetStatus("Save As was cancelled.");
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(result.FilePath))
+                throw new IOException("The save dialog did not return a project file path.");
+
+            var path = Path.GetFullPath(result.FilePath);
+            await _projectAccess.RememberAccessAsync(path);
+            var savedProject = await _projects.OpenAsync(path);
+            _workspace.RebindSavedProject(savedProject);
+            WorkspaceTitleLabel.Text = $"Workspace — {savedProject.Name}";
+            ProjectSummaryLabel.Text = $"{savedProject.Name}{Environment.NewLine}{savedProject.FilePath}";
+            OutputFolderLabel.Text = $"Output folder: {savedProject.OutputFolder ?? "(not selected)"}";
+            ProjectStatusLabel.Text = savedProject.Name;
+            if (_projectAccess.Available)
+            {
+                ApplicationSettingsStore.RecordOpen(_projectAccess.Settings, savedProject);
+                await _projectAccess.SaveAsync();
+                await RefreshRecentProjectsAsync();
+            }
+            RefreshNavigation();
+            SetStatus($"Project saved as: {savedProject.FilePath}");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not save project as a new file: {ex.Message}", isError: true);
+        }
+        finally { SetBusy(false); }
+    }
+
+    private async Task<bool> ConfirmUnsavedChangesAsync()
+    {
+        if (!_workspace.HasUnsavedChanges) return true;
+        var choice = await DisplayActionSheet(
+            "This project has unsaved page changes. Save before continuing?",
+            "Cancel", null, "Save", "Discard");
+        if (choice == "Save") return await SaveProjectAsync();
+        return choice == "Discard";
+    }
+
     private void RefreshNavigation(bool resetSearch = false)
     {
         if (resetSearch)
@@ -218,7 +319,8 @@ public partial class MainPage : ContentPage
         PageSearch.IsEnabled = _workspace.Structure is not null;
         RenderProjectTree();
         RenderPageList();
-        RenderSelectedPage();
+        RenderDocumentTabs();
+        RenderActiveDocument();
     }
 
     private void RenderProjectTree()
@@ -283,16 +385,81 @@ public partial class MainPage : ContentPage
         PageListEmpty.IsVisible = structure is null || pages.Count == 0;
     }
 
-    private void RenderSelectedPage()
+    private void RenderDocumentTabs()
     {
-        var page = _workspace.Structure?.Pages.FirstOrDefault(item => item.Id == _workspace.SelectedPageId);
-        SelectedPageLabel.Text = page is null ? "No page selected"
-            : $"Selected page: {page.Number}. {page.Title} ({page.Id}) — Template: {page.TemplateId}";
+        DocumentTabs.Children.Clear();
+        foreach (var document in _workspace.Documents)
+        {
+            var page = _workspace.Structure!.Pages.First(item => item.Id == document.PageId);
+            var tab = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitionCollection
+                {
+                    new ColumnDefinition { Width = GridLength.Star },
+                    new ColumnDefinition { Width = GridLength.Auto }
+                },
+                ColumnSpacing = 2,
+                BackgroundColor = document.PageId == _workspace.SelectedPageId
+                    ? Color.FromArgb("#D7E5FF") : Color.FromArgb("#F3F5FA")
+            };
+            var select = new Button
+            {
+                Text = $"{page.Number}. {page.Title}{(document.IsDirty ? " *" : "")}",
+                FontSize = 11, Padding = new Thickness(8, 3), BackgroundColor = Colors.Transparent,
+                Command = new Command(() =>
+                {
+                    _workspace.SelectDocument(document.PageId);
+                    RefreshNavigation();
+                })
+            };
+            var close = new Button
+            {
+                Text = "×", FontSize = 11, Padding = new Thickness(6, 3),
+                BackgroundColor = Colors.Transparent,
+                Command = new Command(async () => await CloseDocumentAsync(document))
+            };
+            tab.Children.Add(select);
+            Grid.SetColumn(close, 1);
+            tab.Children.Add(close);
+            DocumentTabs.Children.Add(tab);
+        }
+    }
+
+    private void RenderActiveDocument(bool reloadText = true)
+    {
+        var document = _workspace.ActiveDocument;
+        if (reloadText)
+        {
+            _loadingEditor = true;
+            try { PageJsonEditor.Text = document?.Text ?? string.Empty; }
+            finally { _loadingEditor = false; }
+        }
+        PageJsonEditor.IsEnabled = document is not null && !_workspace.IsBusy;
+        EditorSearchEntry.IsEnabled = document is not null && !_workspace.IsBusy;
+        FindNextButton.IsEnabled = document is not null && !_workspace.IsBusy;
+
+        if (document is null)
+        {
+            EditorDocumentStatus.Text = "No page open";
+            EditorValidationLabel.Text = "";
+            LineNumbersLabel.Text = "1";
+            SearchResultLabel.Text = "";
+            UpdateCommandState();
+            return;
+        }
+
+        var page = _workspace.Structure!.Pages.First(item => item.Id == document.PageId);
+        EditorDocumentStatus.Text = $"{page.Number}. {page.Title} ({page.Id}) — {(document.IsDirty ? "Unsaved" : "Saved")}";
+        EditorValidationLabel.Text = document.ValidationError ?? "";
+        var lineCount = Math.Max(1, document.Text.Count(character => character == '\n') + 1);
+        LineNumbersLabel.Text = string.Join(Environment.NewLine, Enumerable.Range(1, lineCount));
+        UpdateSearchResult();
+        UpdateCommandState();
     }
 
     private void SelectPage(ProjectPage page, bool fromTree)
     {
-        _workspace.SelectPage(page.Id);
+        _workspace.OpenPage(_projects, page.Id);
         if (fromTree && !_workspace.Structure!.FilterPages(PageSearch.Text).Any(item => item.Id == page.Id))
         {
             _updatingPageList = true;
@@ -301,6 +468,144 @@ public partial class MainPage : ContentPage
         }
         _projectExpanded = _courseExpanded = true;
         RefreshNavigation();
+    }
+
+    private async Task CloseDocumentAsync(PageDocument document)
+    {
+        if (document.IsDirty || document.ValidationError is not null)
+        {
+            var choice = await DisplayActionSheet(
+                $"Save changes to {document.PageId} before closing?",
+                "Cancel", null, "Save", "Discard");
+            if (choice == "Cancel" || choice is null) return;
+            if (choice == "Save" && !await SaveProjectAsync()) return;
+        }
+        _workspace.CloseDocument(document.PageId);
+        RefreshNavigation();
+    }
+
+    private void OnPageJsonTextChanged(object? sender, TextChangedEventArgs e)
+    {
+        var document = _workspace.ActiveDocument;
+        if (_loadingEditor || document is null) return;
+        document.RecordEdit(e.OldTextValue ?? string.Empty, e.NewTextValue ?? string.Empty);
+        _workspace.UpdateDocument(_projects, document, e.NewTextValue ?? string.Empty);
+        RenderProjectTree();
+        RenderPageList();
+        RenderDocumentTabs();
+        RenderActiveDocument(reloadText: false);
+        UpdateCommandState();
+    }
+
+    private void OnEditorSearchChanged(object? sender, TextChangedEventArgs e) => UpdateSearchResult();
+
+    private void UpdateSearchResult()
+    {
+        var text = _workspace.ActiveDocument?.Text ?? string.Empty;
+        var term = EditorSearchEntry.Text;
+        if (string.IsNullOrEmpty(term))
+        {
+            SearchResultLabel.Text = "";
+            return;
+        }
+        var count = 0;
+        var index = 0;
+        while ((index = text.IndexOf(term, index, StringComparison.OrdinalIgnoreCase)) >= 0)
+        {
+            count++;
+            index += term.Length;
+        }
+        SearchResultLabel.Text = count == 0 ? "No matches" : $"{count} match{(count == 1 ? "" : "es")}";
+    }
+
+    private void OnFind(object? sender, EventArgs e)
+    {
+        EditorSearchEntry.Focus();
+    }
+
+    private void OnFindNext(object? sender, EventArgs e)
+    {
+        var text = _workspace.ActiveDocument?.Text;
+        var term = EditorSearchEntry.Text;
+        if (text is null || string.IsNullOrEmpty(term)) return;
+        var start = Math.Clamp(PageJsonEditor.CursorPosition + PageJsonEditor.SelectionLength, 0, text.Length);
+        var index = text.IndexOf(term, start, StringComparison.OrdinalIgnoreCase);
+        if (index < 0) index = text.IndexOf(term, StringComparison.OrdinalIgnoreCase);
+        if (index < 0) return;
+        PageJsonEditor.CursorPosition = index;
+        PageJsonEditor.SelectionLength = term.Length;
+        PageJsonEditor.Focus();
+    }
+
+    private void ApplyEditorHistory(string? text)
+    {
+        var document = _workspace.ActiveDocument;
+        if (document is null || text is null) return;
+        _loadingEditor = true;
+        try { PageJsonEditor.Text = text; }
+        finally { _loadingEditor = false; }
+        _workspace.UpdateDocument(_projects, document, text);
+        RenderProjectTree();
+        RenderPageList();
+        RenderDocumentTabs();
+        RenderActiveDocument(reloadText: false);
+    }
+
+    private void OnUndo(object? sender, EventArgs e) => ApplyEditorHistory(_workspace.ActiveDocument?.Undo());
+    private void OnRedo(object? sender, EventArgs e) => ApplyEditorHistory(_workspace.ActiveDocument?.Redo());
+
+    private async void OnCopy(object? sender, EventArgs e)
+    {
+        var selected = GetSelectedEditorText();
+        if (selected.Length > 0) await Clipboard.Default.SetTextAsync(selected);
+    }
+
+    private async void OnCut(object? sender, EventArgs e)
+    {
+        var document = _workspace.ActiveDocument;
+        var start = PageJsonEditor.CursorPosition;
+        var length = PageJsonEditor.SelectionLength;
+        var selected = GetSelectedEditorText();
+        if (document is null || selected.Length == 0) return;
+        await Clipboard.Default.SetTextAsync(selected);
+        ReplaceEditorSelection(start, length, string.Empty);
+    }
+
+    private async void OnPaste(object? sender, EventArgs e)
+    {
+        var text = await Clipboard.Default.GetTextAsync();
+        if (text is null) return;
+        ReplaceEditorSelection(PageJsonEditor.CursorPosition, PageJsonEditor.SelectionLength, text);
+    }
+
+    private string GetSelectedEditorText()
+    {
+        var document = _workspace.ActiveDocument;
+        var start = PageJsonEditor.CursorPosition;
+        var length = PageJsonEditor.SelectionLength;
+        if (document is null || length <= 0 || start < 0 || start + length > document.Text.Length) return string.Empty;
+        return document.Text.Substring(start, length);
+    }
+
+    private void ReplaceEditorSelection(int start, int length, string replacement)
+    {
+        var document = _workspace.ActiveDocument;
+        if (document is null || start < 0 || start + length > document.Text.Length) return;
+        var updated = document.Text.Remove(start, length).Insert(start, replacement);
+        document.RecordEdit(document.Text, updated);
+        _loadingEditor = true;
+        try
+        {
+            PageJsonEditor.Text = updated;
+            PageJsonEditor.CursorPosition = start + replacement.Length;
+            PageJsonEditor.SelectionLength = 0;
+        }
+        finally { _loadingEditor = false; }
+        _workspace.UpdateDocument(_projects, document, updated);
+        RenderProjectTree();
+        RenderPageList();
+        RenderDocumentTabs();
+        RenderActiveDocument(reloadText: false);
     }
 
     private void OnPageSearchChanged(object? sender, TextChangedEventArgs e)
@@ -389,10 +694,28 @@ public partial class MainPage : ContentPage
     private void UpdateCommandState()
     {
         var hasProject = _workspace.CurrentProject is not null;
+        var hasDocument = _workspace.ActiveDocument is not null;
+        var canEdit = hasDocument && !_workspace.IsBusy;
+        PageJsonEditor.IsEnabled = hasDocument && !_workspace.IsBusy;
+        EditorSearchEntry.IsEnabled = hasDocument && !_workspace.IsBusy;
+        FindNextButton.IsEnabled = hasDocument && !_workspace.IsBusy;
+        ProjectTree.IsEnabled = PageSearch.IsEnabled = PageList.IsEnabled = DocumentTabs.IsEnabled = !_workspace.IsBusy;
         var canGenerate = hasProject && _templateFolder is not null && !_workspace.IsBusy;
         OpenProjectButton.IsEnabled = OpenProjectMenuItem.IsEnabled = !_workspace.IsBusy;
         CloseProjectButton.IsEnabled = CloseProjectMenuItem.IsEnabled = hasProject && !_workspace.IsBusy;
         ChooseButton.IsEnabled = ChooseFolderMenuItem.IsEnabled = hasProject && !_workspace.IsBusy;
+        SaveButton.IsEnabled = SaveMenuItem.IsEnabled = hasProject && _workspace.HasUnsavedChanges && !_workspace.IsBusy;
+        SaveAsButton.IsEnabled = SaveAsMenuItem.IsEnabled = hasProject && !_workspace.IsBusy;
+        UndoButton.IsEnabled = UndoMenuItem.IsEnabled = canEdit && _workspace.ActiveDocument!.CanUndo;
+        RedoButton.IsEnabled = RedoMenuItem.IsEnabled = canEdit && _workspace.ActiveDocument!.CanRedo;
+        CutMenuItem.IsEnabled = CopyMenuItem.IsEnabled = canEdit;
+        PasteMenuItem.IsEnabled = FindMenuItem.IsEnabled = canEdit;
+        ProjectStatusLabel.Text = !hasProject ? "No project open"
+            : _workspace.Documents.Any(document => document.ValidationError is not null)
+                ? $"{_workspace.CurrentProject!.Name} — Invalid page JSON"
+                : _workspace.HasUnsavedChanges
+                    ? $"{_workspace.CurrentProject!.Name} — Unsaved changes"
+                    : _workspace.CurrentProject!.Name;
         ExportButton.IsEnabled = GenerateMenuItem.IsEnabled = canGenerate;
         PackageMenuItem.IsEnabled = !_workspace.IsBusy && _latestFolder is not null;
         OpenCourseMenuItem.IsEnabled = !_workspace.IsBusy && _latestIndex is not null;
@@ -447,7 +770,10 @@ public partial class MainPage : ContentPage
     private async void OnAbout(object? sender, EventArgs e) =>
         await DisplayAlert("About SCORM Factory", "SCORM Factory project workspace", "OK");
 
-    private void OnExit(object? sender, EventArgs e) => Application.Current?.Quit();
+    private async void OnExit(object? sender, EventArgs e)
+    {
+        if (await ConfirmUnsavedChangesAsync()) Application.Current?.Quit();
+    }
 
     private void SetStatus(string message, bool isError = false)
     {
