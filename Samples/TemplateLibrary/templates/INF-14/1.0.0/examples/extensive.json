@@ -1,0 +1,11 @@
+{
+  "title": "A complete process",
+  "introduction": "Follow the steps in order.",
+  "steps": [
+    { "title": "Prepare", "body": "Gather the required materials and review the objective." },
+    { "title": "Plan", "body": "Choose an approach and identify any constraints." },
+    { "title": "Act", "body": "Carry out the work and record the result." },
+    { "title": "Review", "body": "Compare the result with the objective." },
+    { "title": "Improve", "body": "Make a note of anything to change next time." }
+  ]
+}

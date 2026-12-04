@@ -303,6 +303,7 @@ internal static class TemplateLibraryScanner
             draft.Enabled = enabled.GetBoolean();
             ReadDependencies(element.GetProperty("dependencies"), draft);
             ReadFiles(root, directory, identity.Kind, element.GetProperty("files"), entries, draft);
+            AddUndeclaredFilesToFingerprint(root, directory, entries);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or ArgumentException or NotSupportedException)
         {
@@ -310,6 +311,34 @@ internal static class TemplateLibraryScanner
         }
         draft.Fingerprint = Fingerprint(entries.Skip(firstEntry).ToList());
         return draft;
+    }
+
+    private static void AddUndeclaredFilesToFingerprint(string root, string packageDirectory,
+        List<(string Path, byte[] Hash)> entries)
+    {
+        var known = entries.Select(entry => entry.Path).ToHashSet(StringComparer.Ordinal);
+        foreach (var path in EnumerateFiles(packageDirectory))
+        {
+            CheckPath(root, path);
+            var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
+            var packageRelative = Path.GetRelativePath(packageDirectory, path).Replace('\\', '/');
+            if (packageRelative.Equals("validation.json", StringComparison.OrdinalIgnoreCase) ||
+                !known.Add(relative))
+                continue;
+            entries.Add((relative, SHA256.HashData(File.ReadAllBytes(path))));
+        }
+
+        static IEnumerable<string> EnumerateFiles(string directory)
+        {
+            foreach (var file in Directory.EnumerateFiles(directory).Order(StringComparer.Ordinal))
+                yield return file;
+            foreach (var child in Directory.EnumerateDirectories(directory).Order(StringComparer.Ordinal))
+            {
+                CheckPath(directory, child);
+                foreach (var file in EnumerateFiles(child))
+                    yield return file;
+            }
+        }
     }
 
     private static void ReadDependencies(JsonElement element, Draft draft)

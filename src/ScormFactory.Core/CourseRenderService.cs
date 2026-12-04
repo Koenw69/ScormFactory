@@ -2,7 +2,10 @@ using System.Text;
 
 namespace ScormFactory.Core;
 
-public sealed record RenderedCoursePage(string PageId, string TemplateId, string FileName, string Html);
+public sealed record RenderedCoursePage(string PageId, string TemplateId, string FileName, string Html)
+{
+    public IReadOnlyList<string> RequiredResources { get; init; } = Array.Empty<string>();
+}
 
 public sealed record RenderedPackageVersion(string Id, string Version, string Fingerprint);
 public sealed record RenderedLibraryVersion(string SnapshotFingerprint, IReadOnlyDictionary<string, RenderedPackageVersion> Packages);
@@ -24,7 +27,8 @@ public sealed class CourseRenderService
     private static readonly UTF8Encoding Utf8 = new(false);
 
     public async Task<CourseRenderResult> RenderAsync(
-        string courseJson, string? templateFolder, CancellationToken cancellationToken = default)
+        string courseJson, string? templateFolder, CancellationToken cancellationToken = default,
+        string? projectFolder = null)
     {
         var warnings = new List<string>();
         var errors = new List<string>();
@@ -133,8 +137,11 @@ public sealed class CourseRenderService
                 };
                 var rendered = page.TemplateVersion is null
                     ? TemplateRenderer.Render(templates[page.TemplateId], page.TemplateId, page.Id, page.Content, system)
-                    : versioned!.Render(page, system);
-                pages.Add(new RenderedCoursePage(page.Id, page.TemplateId, fileNames[i], rendered.Html));
+                    : versioned!.Render(page, system, projectFolder);
+                pages.Add(new RenderedCoursePage(page.Id, page.TemplateId, fileNames[i], rendered.Html)
+                {
+                    RequiredResources = rendered.RequiredResources ?? Array.Empty<string>()
+                });
                 foreach (var key in page.Content.Keys.Where(key => !rendered.UsedContentKeys.Contains(key)))
                     warnings.Add($"Page '{page.Id}': content field '{key}' is not used by template '{page.TemplateId}'.");
             }
@@ -154,7 +161,7 @@ public sealed class CourseRenderService
                     throw new CourseValidationException(new[] { "Generated page or asset filenames collide." });
                 foreach (var page in pages.Where(page => course.Pages.Any(source =>
                              source.Id == page.PageId && source.TemplateVersion is not null)))
-                    VersionedTemplateRenderer.ValidateOutput(page.Html, names, page.PageId, versioned.RequiredResources);
+                    VersionedTemplateRenderer.ValidateOutput(page.Html, names, page.PageId, page.RequiredResources);
             }
         }
         catch (CourseValidationException ex)

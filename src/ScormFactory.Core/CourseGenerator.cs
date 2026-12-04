@@ -24,14 +24,15 @@ public sealed class CourseGenerator
     private readonly CourseRenderService _renderer = new();
 
     public async Task<GenerationResult> GenerateAsync(
-        string courseJson, string? templateFolder, string? outputRoot, CancellationToken cancellationToken = default)
+        string courseJson, string? templateFolder, string? outputRoot, CancellationToken cancellationToken = default,
+        string? projectFolder = null)
     {
         if (!await _gate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
             return Fail("A generation is already in progress.");
 
         try
         {
-            return await GenerateCoreAsync(courseJson, templateFolder, outputRoot, cancellationToken).ConfigureAwait(false);
+            return await GenerateCoreAsync(courseJson, templateFolder, outputRoot, cancellationToken, projectFolder).ConfigureAwait(false);
         }
         finally
         {
@@ -40,7 +41,7 @@ public sealed class CourseGenerator
     }
 
     private async Task<GenerationResult> GenerateCoreAsync(
-        string courseJson, string? templateFolder, string? outputRoot, CancellationToken ct)
+        string courseJson, string? templateFolder, string? outputRoot, CancellationToken ct, string? projectFolder)
     {
         if (string.IsNullOrWhiteSpace(templateFolder))
             return Fail("The template folder is not configured. See the README section 'Template folder configuration'.");
@@ -53,7 +54,7 @@ public sealed class CourseGenerator
         if (PathSafety.IsSameOrInside(outputRoot, templateFolder))
             return Fail("The output folder must not be the template folder or inside it.");
 
-        var renderedCourse = await _renderer.RenderAsync(courseJson, templateFolder, ct).ConfigureAwait(false);
+        var renderedCourse = await _renderer.RenderAsync(courseJson, templateFolder, ct, projectFolder).ConfigureAwait(false);
         if (!renderedCourse.Success)
             return new GenerationResult(false, null, null, renderedCourse.Warnings, renderedCourse.Errors);
         var course = renderedCourse.Course!;

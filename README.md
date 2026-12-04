@@ -73,14 +73,25 @@ accessibility, responsive and runtime checks for the current library snapshot fi
 evidence records limited browser and mock SCORM API checks, not a real LMS acceptance test.
 Evidence is a **trusted author assertion**, not proof: protect the library from untrusted writers,
 perform the stated checks, and refresh evidence after library or renderer changes. The fingerprint
-tracks declared library files, not the application version. Changes to declared files anywhere in the
-library invalidate the sample evidence. Catalogue eligibility does not replace target-LMS or desktop
-acceptance testing.
+tracks package and library configuration contents, not the application version. Changes to those files
+invalidate the sample evidence. Catalogue eligibility does not replace target-LMS or desktop acceptance
+testing.
 
-Phase 2 supports INF-01, one layout and one theme; component rendering and project media are later
-phases. Stylesheets currently cannot contain `url(...)` or `@import`, output references must name
-generated root-level files, and inline scripts/styles are rejected. Schema references must be local
-fragments. Templates are trusted presentation code, not a sandbox for untrusted authors.
+Phase 3 supports INF-01, INF-02 and INF-14, reusable versioned components, one layout and one theme.
+For INF-02, project image paths are relative to the project JSON's folder. PNG, JPEG, GIF and WebP
+images are accepted only after path, symlink and file-signature checks; SVG is rejected. Media is copied
+to deterministic, content-hashed root-level files in preview and export. Components are invoked from a
+template with `component.render "id@version" "contentProperty"`; their declared schemas validate the
+selected content property. Identical resources with the same filename are shared; conflicting contents
+fail rendering.
+
+Stylesheets currently cannot contain `url(...)` or `@import`, output references must name generated
+root-level files, and inline scripts/styles are rejected. Schema references must be local fragments.
+Templates and components are trusted presentation code, not a sandbox for untrusted authors.
+
+Open `Samples/sample-inf02-course.json` with its neighboring `Samples/media/` folder to preview the
+responsive text-and-image template. `Samples/sample-inf14-course.json` demonstrates the ordered
+process-steps template. The component packages and both templates are under `Samples/TemplateLibrary/`.
 
 **macOS (sandbox):** a stored path does not grant access. `Platforms/MacCatalyst/Entitlements.plist` enables
 the app sandbox, `files.user-selected.read-write` and `files.bookmarks.app-scope`. The chosen output folder is
@@ -234,8 +245,9 @@ depends on that LMS.
 
 ## Implemented vs. verified
 
-- **Phase 2:** Core tests cover INF-01 fixtures, schema validation, rendering, catalogue evidence, legacy compatibility and SCORM packaging. Browser checks cover the sample and a mock SCORM API; a real LMS has not been tested.
+- **Phase 2:** Core tests cover INF-01 fixtures, schema validation, rendering, catalogue evidence, legacy compatibility and SCORM packaging. The user confirmed the generated course worked in their LMS; LMS details were not specified.
+- **Phase 3:** Core tests cover INF-02/INF-14 fixtures, component resolution, media validation, resource deduplication, and SCORM packaging. Browser checks cover responsive output and mock SCORM API behavior. The new templates have not been independently accepted in a real LMS.
 - **Phase 1 user check:** The user reported that the application opened without errors and looked good; the platform and other workflows were not specified.
 - **Phase 7:** Visual/accessibility refinements are in place and the Windows/Mac Catalyst manual smoke-test checklist is in `docs/design/scorm-ide-manual-smoke-test.md`.
 - **Desktop verification outstanding:** The Linux environment has no .NET workloads installed; the Windows-targeted app build stops with `NETSDK1147` requiring `maui-tizen`. Windows and Mac Catalyst builds and editor/save/preview/settings/validation workflow smoke tests have not been completed. No MAUI UI test project is currently configured.
-- SCORM runtime lifecycle was exercised with a Node.js harness, but the package has not been validated in an LMS.
+- SCORM runtime lifecycle was exercised with browser and Node.js mock harnesses; these checks do not replace acceptance in each target LMS.

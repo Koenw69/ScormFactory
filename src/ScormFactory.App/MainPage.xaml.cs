@@ -1065,7 +1065,8 @@ public partial class MainPage : ContentPage
                     return;
                 }
             }
-            var result = await Task.Run(() => _generator.GenerateAsync(project.Json, templateFolder, project.OutputFolder));
+            var result = await Task.Run(() => _generator.GenerateAsync(project.Json, templateFolder,
+                project.OutputFolder, projectFolder: project.Folder));
             if (result.Success)
             {
                 _latestIndex = result.IndexPath;
@@ -1330,7 +1331,8 @@ public partial class MainPage : ContentPage
         try
         {
             PreviewStatusLabel.Text = "Rendering course preview…";
-            var result = await _courseRenderer.RenderAsync(project.Json, _templateFolder, cancellationToken);
+            var result = await _courseRenderer.RenderAsync(project.Json, _templateFolder,
+                cancellationToken, project.Folder);
             if (cancellationToken.IsCancellationRequested) return;
             if (!result.Success)
             {

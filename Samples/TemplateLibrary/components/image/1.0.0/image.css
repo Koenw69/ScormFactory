@@ -1,0 +1,5 @@
+.image-figure { margin: 0; }
+.image-figure img { display: block; width: 100%; height: auto; }
+.image-figure figcaption { color: #5a6675; font-size: .9rem; margin-top: .5rem; }
+.text-image-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+@media (max-width: 600px) { .text-image-layout { grid-template-columns: 1fr; } }

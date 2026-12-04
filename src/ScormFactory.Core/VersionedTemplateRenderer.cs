@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using AngleSharp.Html.Dom.Events;
 using AngleSharp.Html.Parser;
@@ -17,23 +18,41 @@ internal sealed class VersionedTemplateRenderer
     private readonly TemplatePackage _layout;
     private readonly Dictionary<string, byte[]> _assets;
     private readonly Dictionary<string, byte[]> _baseAssets;
+    private readonly IReadOnlyList<TemplatePackage> _sharedComponentRoots;
+    private readonly Dictionary<string, TemplatePackage> _usedPackages = new(StringComparer.OrdinalIgnoreCase);
 
     public IReadOnlyDictionary<string, byte[]> Assets => _assets;
-    public IEnumerable<string> RequiredResources => _baseAssets.Keys;
-    public RenderedLibraryVersion LibraryVersion => new(_snapshot.Fingerprint,
-        _snapshot.Selections.ToDictionary(selection => selection.Key, selection =>
+    public RenderedLibraryVersion LibraryVersion
+    {
+        get
         {
-            var package = Resolve(_snapshot, selection.Value);
-            return new RenderedPackageVersion(package.Identity.Id, package.Identity.Version, package.Fingerprint);
-        }, StringComparer.Ordinal));
+            var packages = new Dictionary<string, RenderedPackageVersion>(StringComparer.Ordinal);
+            var selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var selection in _snapshot.Selections)
+            {
+                var package = Resolve(_snapshot, selection.Value);
+                if (_usedPackages.ContainsKey(IdentityKey(package.Identity)))
+                {
+                    packages[selection.Key] = new RenderedPackageVersion(package.Identity.Id, package.Identity.Version, package.Fingerprint);
+                    selected.Add(IdentityKey(package.Identity));
+                }
+            }
+            foreach (var package in _usedPackages.Values)
+                if (!selected.Contains(IdentityKey(package.Identity)))
+                    packages[IdentityKey(package.Identity)] =
+                        new RenderedPackageVersion(package.Identity.Id, package.Identity.Version, package.Fingerprint);
+            return new RenderedLibraryVersion(_snapshot.Fingerprint, packages);
+        }
+    }
 
     private VersionedTemplateRenderer(TemplateLibrarySnapshot snapshot, TemplatePackage layout,
-        Dictionary<string, byte[]> assets)
+        Dictionary<string, byte[]> assets, IReadOnlyList<TemplatePackage> sharedComponentRoots)
     {
         _snapshot = snapshot;
         _layout = layout;
         _assets = assets;
         _baseAssets = new Dictionary<string, byte[]>(assets, StringComparer.OrdinalIgnoreCase);
+        _sharedComponentRoots = sharedComponentRoots;
     }
 
     public static async Task<VersionedTemplateRenderer> LoadAsync(string folder, CancellationToken cancellationToken)
@@ -49,13 +68,16 @@ internal sealed class VersionedTemplateRenderer
         var layout = Resolve(snapshot, snapshot.Selections["layout"]);
         var theme = Resolve(snapshot, snapshot.Selections["theme"]);
         var runtime = Resolve(snapshot, snapshot.Selections["runtime"]);
-        if (new[] { layout, theme, runtime }.Any(package => package.Dependencies.Length != 0))
-            throw new CourseValidationException(new[] { "Layout, theme, or runtime components require Phase 3." });
+        var sharedRoots = new[] { layout, theme, runtime };
+        var sharedComponents = ResolveComponentClosure(snapshot, sharedRoots);
         var assets = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-        AddAssets(assets, layout);
-        AddAssets(assets, theme);
-        AddAssets(assets, runtime);
-        return new VersionedTemplateRenderer(snapshot, layout, assets);
+        foreach (var package in sharedRoots.Concat(sharedComponents))
+            AddAssets(assets, package);
+        var renderer = new VersionedTemplateRenderer(snapshot, layout, assets, sharedRoots);
+        foreach (var package in sharedRoots.Concat(sharedComponents))
+            renderer.TrackPackage(package);
+        renderer.ValidateComponentExamples(sharedComponents);
+        return renderer;
     }
 
     public void ValidateFixtures(TemplatePackage template)
@@ -67,6 +89,9 @@ internal sealed class VersionedTemplateRenderer
             ["pagePosition"] = "Page 1 of 1",
             [TemplateRenderer.TrustedHtmlSystemKey] = NavigationBuilder.Build(["index.html"], 0)
         };
+        var templatePackage = Resolve(_snapshot,
+            new TemplatePackageIdentity("template", template.Identity.Id, template.Identity.Version));
+        ValidateComponentExamples(ResolveComponentClosure(_snapshot, [templatePackage]));
         foreach (var name in new[] { "standard", "minimal", "extensive", "invalid" })
         {
             using var document = JsonDocument.Parse(Text(template, "examples." + name));
@@ -78,45 +103,37 @@ internal sealed class VersionedTemplateRenderer
             };
             if (name == "invalid")
             {
-                try { Render(page, system); }
+                try { Render(page, system, template.Directory); }
                 catch (CourseValidationException ex) when (ex.Errors.Any(error => error.Contains("Content does not match", StringComparison.Ordinal)))
                 {
                     continue;
                 }
                 throw new CourseValidationException(new[] { $"Template '{template.Identity}' accepts its invalid fixture." });
             }
-            var html = Render(page, system).Html;
-            ValidateOutput(html, _assets.Keys.Append("index.html"), page.Id, RequiredResources);
+            var rendered = Render(page, system, template.Directory);
+            ValidateOutput(rendered.Html, _assets.Keys.Append("index.html"), page.Id,
+                rendered.RequiredResources ?? Array.Empty<string>());
         }
     }
 
-    public RenderedPage Render(CoursePage page, IReadOnlyDictionary<string, string> system)
+    public RenderedPage Render(CoursePage page, IReadOnlyDictionary<string, string> system, string? projectFolder)
     {
         var template = Resolve(_snapshot, new TemplatePackageIdentity("template", page.TemplateId, page.TemplateVersion!));
-        if (template.Dependencies.Length != 0)
-            throw Error(page, "Components are not supported until Phase 3.");
+        var templateComponents = ResolveComponentClosure(_snapshot, [template]);
+        TrackPackage(template);
+        foreach (var component in templateComponents)
+            TrackPackage(component);
         var pageAssets = new Dictionary<string, byte[]>(_baseAssets, StringComparer.OrdinalIgnoreCase);
+        foreach (var component in templateComponents)
+            AddAssets(pageAssets, component);
         AddAssets(pageAssets, template);
-        AddAssets(_assets, template);
+        foreach (var (name, bytes) in pageAssets)
+            AddAsset(_assets, name, bytes);
         var schemaText = Text(template, "schema");
         using var schemaDocument = JsonDocument.Parse(schemaText);
         CheckSchema(schemaDocument.RootElement);
-        EvaluationResults result;
-        try
-        {
-            var schema = JsonSchema.FromText(schemaText);
-            result = schema.Evaluate(page.StructuredContent, new EvaluationOptions { OutputFormat = OutputFormat.List });
-        }
-        catch (Exception ex) when (ex is JsonSchemaException or RefResolutionException or JsonException)
-        {
-            throw Error(page, $"Invalid template schema: {ex.Message}");
-        }
-        if (!result.IsValid)
-        {
-            var diagnostics = result.Details?.Where(detail => !detail.IsValid && detail.Errors is not null)
-                .SelectMany(detail => detail.Errors!.Select(error => $"{detail.InstanceLocation}: {error.Value}")).ToArray() ?? [];
-            throw Error(page, "Content does not match the template schema. " + string.Join(" ", diagnostics));
-        }
+        ValidateContent(schemaText, page.StructuredContent,
+            $"Page '{page.Id}', template '{template.Identity}'");
 
         var content = new ScriptObject();
         if (schemaDocument.RootElement.TryGetProperty("properties", out var properties) && properties.ValueKind == JsonValueKind.Object)
@@ -125,6 +142,10 @@ internal sealed class VersionedTemplateRenderer
             content.SetValue(property.Name, ToScriptValue(property.Value), false);
         var pageGlobals = new ScriptObject();
         pageGlobals.SetValue("content", content, true);
+        var renderCount = new[] { 0 };
+        var componentStack = new List<string>();
+        pageGlobals.SetValue("component", ComponentFunctions(page.StructuredContent, template.Dependencies,
+            projectFolder, componentStack, renderCount), true);
         var pageHtml = RenderTemplate(Text(template, "html"), template, pageGlobals);
 
         var systemObject = new ScriptObject();
@@ -141,9 +162,181 @@ internal sealed class VersionedTemplateRenderer
         layoutGlobals.SetValue("scripts", string.Join("\n", pageAssets.Keys
             .Where(name => Path.GetExtension(name).Equals(".js", StringComparison.OrdinalIgnoreCase))
             .Select(name => $"<script src=\"{WebUtility.HtmlEncode(name)}\" defer></script>")), true);
+        layoutGlobals.SetValue("component", ComponentFunctions(page.StructuredContent,
+            _sharedComponentRoots.SelectMany(root => root.Dependencies), projectFolder,
+            componentStack, renderCount), true);
         var html = RenderTemplate(Text(_layout, "html"), _layout, layoutGlobals);
-        return new RenderedPage(html, page.Content.Keys.ToHashSet(StringComparer.Ordinal));
+        var requiredResources = pageAssets.Keys.Where(name =>
+                Path.GetExtension(name).Equals(".css", StringComparison.OrdinalIgnoreCase) ||
+                Path.GetExtension(name).Equals(".js", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        return new RenderedPage(html, page.Content.Keys.ToHashSet(StringComparer.Ordinal), requiredResources);
     }
+
+    private void ValidateComponentExamples(IEnumerable<TemplatePackage> components)
+    {
+        foreach (var component in components)
+        {
+            var existingMedia = _assets.Keys.Where(name => name.StartsWith("media-", StringComparison.Ordinal))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            using var example = JsonDocument.Parse(Text(component, "example"));
+            try
+            {
+                RenderComponentPackage(component, example.RootElement, component.Directory,
+                    new List<string>(), [0]);
+            }
+            finally
+            {
+                foreach (var name in _assets.Keys.Where(name =>
+                             name.StartsWith("media-", StringComparison.Ordinal) && !existingMedia.Contains(name)).ToArray())
+                    _assets.Remove(name);
+            }
+        }
+    }
+
+    private ScriptObject ComponentFunctions(JsonElement dataRoot,
+        IEnumerable<TemplatePackageIdentity> dependencies, string? projectFolder,
+        List<string> stack, int[] renderCount)
+    {
+        var available = dependencies.ToArray();
+        var component = new ScriptObject();
+        component.Import("render", (Func<string, string, string>)((identity, inputProperty) =>
+            RenderComponent(identity, inputProperty, dataRoot, available, projectFolder, stack, renderCount)));
+        return component;
+    }
+
+    private string RenderComponent(string identity, string inputProperty, JsonElement dataRoot,
+        IReadOnlyCollection<TemplatePackageIdentity> dependencies, string? projectFolder,
+        List<string> stack, int[] renderCount)
+    {
+        if (++renderCount[0] > 10000)
+            throw new CourseValidationException(new[] { "Component render limit exceeded." });
+        var separator = identity.LastIndexOf('@');
+        var identityId = separator > 0 ? identity[..separator] : "";
+        var identityVersion = separator > 0 && separator < identity.Length - 1 ? identity[(separator + 1)..] : "";
+        var dependency = dependencies.FirstOrDefault(item =>
+            item.Id.Equals(identityId, StringComparison.OrdinalIgnoreCase) &&
+            item.Version.Equals(identityVersion, StringComparison.Ordinal));
+        if (dependency is null)
+            throw new CourseValidationException(new[] { $"Component '{identity}' is not a declared dependency." });
+        if (dataRoot.ValueKind != JsonValueKind.Object || !dataRoot.TryGetProperty(inputProperty, out var input))
+            throw new CourseValidationException(new[] { $"Component '{identity}' requires content property '{inputProperty}'." });
+        var package = Resolve(_snapshot, dependency);
+        return RenderComponentPackage(package, input, projectFolder, stack, renderCount);
+    }
+
+    private string RenderComponentPackage(TemplatePackage package, JsonElement input, string? projectFolder,
+        List<string> stack, int[] renderCount)
+    {
+        var key = IdentityKey(package.Identity);
+        if (stack.Contains(key, StringComparer.OrdinalIgnoreCase))
+            throw new CourseValidationException(new[]
+            {
+                $"Circular component render: {string.Join(" -> ", stack.Append(key))}."
+            });
+        stack.Add(key);
+        try
+        {
+            ValidateContent(Text(package, "schema"), input, $"Component '{package.Identity}'");
+            var prepared = ResolveMediaReferences(input, projectFolder);
+            var globals = new ScriptObject();
+            globals.SetValue("content", ToScriptContent(prepared, Text(package, "schema")), true);
+            globals.SetValue("component", ComponentFunctions(prepared, package.Dependencies,
+                projectFolder, stack, renderCount), true);
+            return RenderTemplate(Text(package, "html"), package, globals);
+        }
+        finally
+        {
+            stack.RemoveAt(stack.Count - 1);
+        }
+    }
+
+    private static object? ToScriptContent(JsonElement input, string schemaText)
+    {
+        var value = ToScriptValue(input);
+        if (value is not ScriptObject content) return value;
+        using var schema = JsonDocument.Parse(schemaText);
+        if (schema.RootElement.TryGetProperty("properties", out var properties) &&
+            properties.ValueKind == JsonValueKind.Object)
+            foreach (var property in properties.EnumerateObject())
+                if (!content.ContainsKey(property.Name))
+                    content.SetValue(property.Name, null, false);
+        return content;
+    }
+
+    private JsonElement ResolveMediaReferences(JsonElement input, string? projectFolder)
+    {
+        var node = JsonNode.Parse(input.GetRawText());
+        RewriteMediaReferences(node, projectFolder);
+        using var document = JsonDocument.Parse(node?.ToJsonString() ?? "null");
+        return document.RootElement.Clone();
+    }
+
+    private void RewriteMediaReferences(JsonNode? node, string? projectFolder)
+    {
+        if (node is JsonObject obj)
+        {
+            foreach (var (name, value) in obj.ToArray())
+            {
+                if (name == "src" && value is JsonValue jsonValue &&
+                    jsonValue.TryGetValue<string>(out var source))
+                {
+                    if (string.IsNullOrWhiteSpace(projectFolder))
+                        throw new CourseValidationException(new[] { "Image media requires a project folder." });
+                    obj[name] = CopyMedia(source, projectFolder);
+                }
+                else RewriteMediaReferences(value, projectFolder);
+            }
+        }
+        else if (node is JsonArray array)
+        {
+            foreach (var item in array) RewriteMediaReferences(item, projectFolder);
+        }
+    }
+
+    private string CopyMedia(string source, string projectFolder)
+    {
+        var extension = Path.GetExtension(source).ToLowerInvariant();
+        if (extension is not (".png" or ".jpg" or ".jpeg" or ".gif" or ".webp"))
+            throw new CourseValidationException(new[] { $"Image media '{source}' has a disallowed or unsafe file type." });
+        if (Path.IsPathRooted(source) || source.Contains('\\') || source.Contains(':') ||
+            source.Contains('%') || source.Contains('?') || source.Contains('#') ||
+            source.Split('/').Any(segment => segment is "" or "." or ".."))
+            throw new CourseValidationException(new[] { $"Image media path '{source}' is unsafe." });
+
+        var root = Path.GetFullPath(projectFolder);
+        var path = Path.GetFullPath(Path.Combine(root, source.Replace('/', Path.DirectorySeparatorChar)));
+        if (!PathSafety.IsSameOrInside(path, root))
+            throw new CourseValidationException(new[] { $"Image media path '{source}' escapes the project folder." });
+        var current = root;
+        foreach (var segment in Path.GetRelativePath(root, path).Split(Path.DirectorySeparatorChar))
+        {
+            current = Path.Combine(current, segment);
+            if (!File.Exists(current) && !Directory.Exists(current))
+                throw new CourseValidationException(new[] { $"Image media file '{source}' was not found." });
+            if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                throw new CourseValidationException(new[] { $"Image media path '{source}' cannot contain symbolic links." });
+        }
+        if (!File.Exists(path) || (File.GetAttributes(path) & FileAttributes.Directory) != 0)
+            throw new CourseValidationException(new[] { $"Image media path '{source}' is not a regular file." });
+        var bytes = File.ReadAllBytes(path);
+        if (!HasImageSignature(extension, bytes))
+            throw new CourseValidationException(new[] { $"Image media file '{source}' does not match its file type." });
+
+        var name = $"media-{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes))}{extension}";
+        AddAsset(_assets, name, bytes);
+        return name;
+    }
+
+    private static bool HasImageSignature(string extension, byte[] bytes) => extension switch
+    {
+        ".png" => bytes.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }),
+        ".jpg" or ".jpeg" => bytes.Length >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff,
+        ".gif" => bytes.AsSpan().StartsWith("GIF87a"u8) || bytes.AsSpan().StartsWith("GIF89a"u8),
+        ".webp" => bytes.Length >= 12 && bytes.AsSpan(0, 4).SequenceEqual("RIFF"u8) &&
+                   bytes.AsSpan(8, 4).SequenceEqual("WEBP"u8),
+        _ => false
+    };
 
     public static void ValidateOutput(string html, IEnumerable<string> allowedFiles, string pageId,
         IEnumerable<string> requiredResources)
@@ -265,10 +458,89 @@ internal sealed class VersionedTemplateRenderer
             string.Equals(p.Identity.Kind, identity.Kind, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(p.Identity.Id, identity.Id, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(p.Identity.Version, identity.Version, StringComparison.Ordinal)).Take(2).ToArray();
-        if (matches.Length != 1 || !matches[0].Enabled || !matches[0].MetadataValid)
-            throw new CourseValidationException(new[] { $"Package '{identity}' is missing, disabled, or invalid." });
+        if (matches.Length != 1)
+            throw new CourseValidationException(new[] { $"Package '{identity}' is missing or ambiguous." });
+        if (!matches[0].Enabled || !matches[0].MetadataValid)
+            throw new CourseValidationException(new[]
+            {
+                $"Package '{identity}' is disabled or invalid. {string.Join(" ", matches[0].Errors)}"
+            });
         return matches[0];
     }
+
+    private static IReadOnlyList<TemplatePackage> ResolveComponentClosure(
+        TemplateLibrarySnapshot snapshot, IEnumerable<TemplatePackage> roots)
+    {
+        var result = new List<TemplatePackage>();
+        var completed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var root in roots)
+            Visit(root, []);
+        return result;
+
+        void Visit(TemplatePackage package, List<TemplatePackageIdentity> path)
+        {
+            foreach (var dependency in package.Dependencies)
+            {
+                var match = snapshot.Packages.Where(item =>
+                    string.Equals(item.Identity.Kind, dependency.Kind, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(item.Identity.Id, dependency.Id, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(item.Identity.Version, dependency.Version, StringComparison.Ordinal)).Take(2).ToArray();
+                var dependencyPath = path.Append(package.Identity).Append(dependency).ToArray();
+                if (match.Length != 1)
+                    throw new CourseValidationException(new[]
+                    {
+                        $"Missing or ambiguous component dependency: {string.Join(" -> ", dependencyPath)}."
+                    });
+                var component = match[0];
+                var key = IdentityKey(component.Identity);
+                var cycleAt = path.FindIndex(item => IdentityKey(item).Equals(key, StringComparison.OrdinalIgnoreCase));
+                if (cycleAt >= 0)
+                    throw new CourseValidationException(new[]
+                    {
+                        $"Circular component dependency: {string.Join(" -> ", path.Skip(cycleAt).Append(component.Identity))}."
+                    });
+                if (!component.Enabled || !component.MetadataValid)
+                    throw new CourseValidationException(new[]
+                    {
+                        $"Disabled or invalid component dependency: {string.Join(" -> ", dependencyPath)}. {string.Join(" ", component.Errors)}"
+                    });
+                if (completed.Contains(key)) continue;
+                Visit(component, path.Append(package.Identity).ToList());
+                completed.Add(key);
+                result.Add(component);
+            }
+        }
+    }
+
+    private static void ValidateContent(string schemaText, JsonElement content, string label)
+    {
+        try
+        {
+            using var schemaDocument = JsonDocument.Parse(schemaText);
+            CheckSchema(schemaDocument.RootElement);
+            var schema = JsonSchema.FromText(schemaText);
+            var result = schema.Evaluate(content, new EvaluationOptions { OutputFormat = OutputFormat.List });
+            if (result.IsValid) return;
+            var diagnostics = result.Details?.Where(detail => !detail.IsValid && detail.Errors is not null)
+                .SelectMany(detail => detail.Errors!.Select(error =>
+                    $"{detail.InstanceLocation}: {error.Value}")).ToArray() ?? [];
+            throw new CourseValidationException(new[]
+            {
+                $"{label} Content does not match its schema. {string.Join(" ", diagnostics)}"
+            });
+        }
+        catch (CourseValidationException) { throw; }
+        catch (Exception ex) when (ex is JsonSchemaException or RefResolutionException or JsonException)
+        {
+            throw new CourseValidationException(new[] { $"{label} has an invalid schema: {ex.Message}" });
+        }
+    }
+
+    private static string IdentityKey(TemplatePackageIdentity identity) =>
+        $"{identity.Kind}/{identity.Id}/{identity.Version}";
+
+    private void TrackPackage(TemplatePackage package) =>
+        _usedPackages[IdentityKey(package.Identity)] = package;
 
     private static string Text(TemplatePackage package, string key) =>
         Utf8.GetString(package.FileContents[package.Files[key][0]].AsSpan());
@@ -284,15 +556,21 @@ internal sealed class VersionedTemplateRenderer
                 var bytes = package.FileContents[file].ToArray();
                 if (key == "css" && Regex.IsMatch(Utf8.GetString(bytes), @"@import\b|url\s*\(", RegexOptions.IgnoreCase))
                     throw new CourseValidationException(new[] { $"Stylesheet '{name}' contains unsupported external references." });
-                if (assets.TryGetValue(name, out var existing))
-                {
-                    var existingName = assets.Keys.First(key => key.Equals(name, StringComparison.OrdinalIgnoreCase));
-                    if (existingName != name || !existing.SequenceEqual(bytes))
-                        throw new CourseValidationException(new[] { $"Asset '{name}' has a conflicting name or contents." });
-                }
-                assets[name] = bytes;
+                AddAsset(assets, name, bytes);
             }
         }
+    }
+
+    private static void AddAsset(Dictionary<string, byte[]> assets, string name, byte[] bytes)
+    {
+        var existingName = assets.Keys.FirstOrDefault(key => key.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (existingName is not null)
+        {
+            if (existingName != name || !assets[existingName].SequenceEqual(bytes))
+                throw new CourseValidationException(new[] { $"Asset '{name}' has a conflicting name or contents." });
+            return;
+        }
+        assets.Add(name, bytes);
     }
 
     private static CourseValidationException Error(CoursePage page, string message) =>

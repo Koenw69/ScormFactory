@@ -1,0 +1,31 @@
+{
+  "formatVersion": "1.0",
+  "snapshotFingerprint": "sha256:a4fb8b5be094edba246ef5abffa215936f46361d568c4cf83dd39083131c134a",
+  "validatedAtUtc": "2026-12-04",
+  "checks": {
+    "javascript": {
+      "passed": true,
+      "tool": "Playwright browser check",
+      "version": "HeadlessChrome 158.0.0.0",
+      "details": "Generated page, component markup, image loading and course completion handler executed without JavaScript runtime exceptions."
+    },
+    "accessibility": {
+      "passed": true,
+      "tool": "Playwright browser check",
+      "version": "HeadlessChrome 158.0.0.0",
+      "details": "Image alternative text and optional caption were present; page heading, navigation and finish button were named; keyboard focus outline was visible."
+    },
+    "responsive": {
+      "passed": true,
+      "tool": "Playwright browser check",
+      "version": "HeadlessChrome 158.0.0.0",
+      "details": "Image loaded and no horizontal overflow at 320, 768 and 1280 pixels; image and text stacked at 320 and used two columns at wider viewports."
+    },
+    "runtime": {
+      "passed": true,
+      "tool": "Playwright mock SCORM API",
+      "version": "HeadlessChrome 158.0.0.0",
+      "details": "Mock SCORM 1.2 initialize, incomplete, completed, commit and finish calls succeeded. Real LMS acceptance has not been independently repeated for this template."
+    }
+  }
+}
