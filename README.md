@@ -69,7 +69,7 @@ saved to that same file when changed, for example `"projectSettings": { "outputF
 Existing project JSON without this section remains supported.
 Generation still creates a new version folder beneath the selected project-specific output folder.
 
-## IDE workspace (Phases 1–3)
+## IDE workspace (Phases 1–4)
 
 The app now opens in an IDE-style shell with File, Edit, Project, View, Tools and Help menus, a quick-action
 toolbar, activity bar, resizable workspace panels and a status bar. Existing project open/recent-project,
@@ -98,8 +98,19 @@ redo. Syntax coloring is not available in this control and is deferred until a c
 validated for both supported desktop targets. The native window close button is not intercepted yet; use
 File > Exit to receive the unsaved-changes prompt.
 
-Embedded learner preview, validation commands, Templates, Media, Components and Reports remain later-phase
-work. Their controls remain disabled or explicitly marked as planned.
+The embedded learner preview uses the same Core course renderer as export, with page navigation, explicit
+refresh, a short debounce after valid edits, desktop/tablet/mobile viewport widths, zoom, and an explicit
+Open in Browser action. Navigation inside the preview is limited to generated course pages and synchronizes
+the selected page. JSON-only, split and preview-only layouts are available; split is the default and its
+panes remain resizable. A failed render leaves the last successful preview displayed.
+
+Preview output includes the template stylesheet and JavaScript files supported by the existing export
+contract. The project schema does not define project media paths, so project images/audio/video are not
+resolved by the preview. The WebView's local-file behavior and viewport/zoom controls still need Windows
+and Mac Catalyst verification.
+
+Validation commands, Templates, Media, Components and Reports remain later-phase work. Their controls
+remain disabled or explicitly marked as planned.
 
 ## Running the two-page example
 
@@ -108,6 +119,9 @@ work. Their controls remain disabled or explicitly marked as planned.
    (must not be the template folder or inside it).
 3. Click **Generate**, then **Create SCORM 1.2 ZIP**. **Open Course** previews the generated HTML; Next/Previous
    move between `index.html` and `summary.html`.
+
+To preview a page in the IDE, select it in the Page List or open its JSON tab. Valid changes refresh the
+embedded preview after a short pause; invalid JSON leaves the last successful preview visible.
 
 ## Output structure and versioning
 
@@ -154,8 +168,8 @@ depends on that LMS.
 
 ## Implemented vs. verified
 
-- **Verified (Linux, .NET 11 SDK):** Core library and all 42 xUnit tests, including page-fragment save, conflict detection, workspace state and project navigation, pass using the Core test project command above.
+- **Verified (Linux, .NET 11 SDK):** Core library and all 43 xUnit tests, including shared preview/export rendering, page-fragment save, conflict detection, workspace state and project navigation, pass using the Core test project command above.
 - **Phase 1 user check:** The user reported that the application opened without errors and looked good; the platform and other workflows were not specified.
-- **Phases 2–3 not yet built or run on desktop:** The Linux environment is missing MAUI workloads (`maui-tizen` and `wasm-tools`).
-  Windows and Mac Catalyst build and editor/save workflow smoke tests remain outstanding.
+- **Phases 2–4 not yet built or run on desktop:** The Linux environment is missing MAUI workloads (`maui-tizen` and `wasm-tools`).
+  Windows and Mac Catalyst build and editor/save/preview workflow smoke tests remain outstanding.
 - SCORM runtime lifecycle was exercised with a Node.js harness, but the package has not been validated in an LMS.

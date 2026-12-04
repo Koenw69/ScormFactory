@@ -21,6 +21,7 @@ public sealed class CourseGenerator
 
     private static readonly UTF8Encoding Utf8 = new(false);
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly CourseRenderService _renderer = new();
 
     public async Task<GenerationResult> GenerateAsync(
         string courseJson, string? templateFolder, string? outputRoot, CancellationToken cancellationToken = default)
@@ -38,11 +39,9 @@ public sealed class CourseGenerator
         }
     }
 
-    private static async Task<GenerationResult> GenerateCoreAsync(
+    private async Task<GenerationResult> GenerateCoreAsync(
         string courseJson, string? templateFolder, string? outputRoot, CancellationToken ct)
     {
-        var warnings = new List<string>();
-
         if (string.IsNullOrWhiteSpace(templateFolder))
             return Fail("The template folder is not configured. See the README section 'Template folder configuration'.");
         if (!Directory.Exists(templateFolder))
@@ -54,104 +53,11 @@ public sealed class CourseGenerator
         if (IsSameOrInside(outputRoot, templateFolder))
             return Fail("The output folder must not be the template folder or inside it.");
 
-        CourseDefinition course;
-        try
-        {
-            course = CourseParser.Parse(courseJson);
-        }
-        catch (CourseValidationException ex)
-        {
-            return new GenerationResult(false, null, null, warnings, ex.Errors);
-        }
-
-        // Page filenames and collisions.
-        var fileNames = new List<string>();
-        var errors = new List<string>();
-        var usedNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        for (var i = 0; i < course.Pages.Count; i++)
-        {
-            var name = i == 0 ? "index.html" : course.Pages[i].Id + ".html";
-            if (usedNames.TryGetValue(name, out var other))
-                errors.Add($"Page '{course.Pages[i].Id}' would generate '{name}', which collides with page '{other}'.");
-            else
-                usedNames[name] = course.Pages[i].Id;
-            fileNames.Add(name);
-        }
-        if (errors.Count > 0)
-            return new GenerationResult(false, null, null, warnings, errors);
-
-        // Read templates and assets.
-        var templates = new Dictionary<string, string>(StringComparer.Ordinal);
-        var assets = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-        try
-        {
-            foreach (var id in course.Pages.Select(p => p.TemplateId).Distinct(StringComparer.Ordinal))
-            {
-                var path = Path.Combine(templateFolder, id + ".html");
-                if (!File.Exists(path))
-                    errors.Add($"Template '{id}' was not found. Expected file: {path}");
-                else
-                    templates[id] = await File.ReadAllTextAsync(path, Utf8, ct).ConfigureAwait(false);
-            }
-            foreach (var asset in SharedAssets)
-            {
-                var path = Path.Combine(templateFolder, AssetsFolderName, asset);
-                if (!File.Exists(path))
-                    errors.Add($"Shared asset '{asset}' was not found. Expected file: {path}");
-                else
-                    assets[asset] = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
-            }
-            var assetsFolder = Path.Combine(templateFolder, AssetsFolderName);
-            if (Directory.Exists(assetsFolder))
-            {
-                var assetNames = new HashSet<string>(assets.Keys, StringComparer.OrdinalIgnoreCase);
-                foreach (var path in Directory.EnumerateFiles(assetsFolder).OrderBy(p => p, StringComparer.Ordinal))
-                {
-                    if (!Path.GetExtension(path).Equals(".js", StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    var name = Path.GetFileName(path);
-                    if (assets.ContainsKey(name))
-                        continue;
-                    if (!assetNames.Add(name))
-                    {
-                        errors.Add($"Shared asset '{name}' collides with another asset filename.");
-                        continue;
-                    }
-                    assets[name] = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
-                }
-            }
-        }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
-        {
-            return Fail($"Cannot read the template folder (check permissions): {ex.Message}");
-        }
-        if (errors.Count > 0)
-            return new GenerationResult(false, null, null, warnings, errors);
-
-        // Render everything before writing anything.
-        var rendered = new List<string>();
-        try
-        {
-            for (var i = 0; i < course.Pages.Count; i++)
-            {
-                var page = course.Pages[i];
-                var system = new Dictionary<string, string>
-                {
-                    ["courseTitle"] = course.Title,
-                    ["language"] = course.Language,
-                    ["pagePosition"] = $"Page {i + 1} of {course.Pages.Count}",
-                    [TemplateRenderer.TrustedHtmlSystemKey] = NavigationBuilder.Build(fileNames, i)
-                };
-                var result = TemplateRenderer.Render(templates[page.TemplateId], page.TemplateId, page.Id, page.Content, system);
-                rendered.Add(result.Html);
-                foreach (var key in page.Content.Keys.Where(k => !result.UsedContentKeys.Contains(k)))
-                    warnings.Add($"Page '{page.Id}': content field '{key}' is not used by template '{page.TemplateId}'.");
-            }
-        }
-        catch (CourseValidationException ex)
-        {
-            return new GenerationResult(false, null, null, warnings, ex.Errors);
-        }
+        var renderedCourse = await _renderer.RenderAsync(courseJson, templateFolder, ct).ConfigureAwait(false);
+        if (!renderedCourse.Success)
+            return new GenerationResult(false, null, null, renderedCourse.Warnings, renderedCourse.Errors);
+        var course = renderedCourse.Course!;
+        var warnings = renderedCourse.Warnings.ToList();
 
         var metadata = JsonSerializer.Serialize(new
         {
@@ -163,7 +69,7 @@ public sealed class CourseGenerator
                 position = i + 1,
                 id = p.Id,
                 templateId = p.TemplateId,
-                file = fileNames[i]
+                file = renderedCourse.Pages[i].FileName
             }).ToArray()
         }, new JsonSerializerOptions { WriteIndented = true });
 
@@ -172,9 +78,9 @@ public sealed class CourseGenerator
         try
         {
             versionFolder = CreateVersionFolder(outputRoot);
-            for (var i = 0; i < rendered.Count; i++)
-                await File.WriteAllTextAsync(Path.Combine(versionFolder, fileNames[i]), rendered[i], Utf8, ct).ConfigureAwait(false);
-            foreach (var (name, bytes) in assets)
+            foreach (var page in renderedCourse.Pages)
+                await File.WriteAllTextAsync(Path.Combine(versionFolder, page.FileName), page.Html, Utf8, ct).ConfigureAwait(false);
+            foreach (var (name, bytes) in renderedCourse.Assets)
                 await File.WriteAllBytesAsync(Path.Combine(versionFolder, name), bytes, ct).ConfigureAwait(false);
             await File.WriteAllTextAsync(Path.Combine(versionFolder, "course-metadata.json"), metadata, Utf8, ct).ConfigureAwait(false);
 
