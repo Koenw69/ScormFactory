@@ -1,0 +1,236 @@
+# SCORM Factory IDE Implementation Plan
+
+## Purpose and constraints
+
+This plan maps the IDE requirements to the current SCORM Factory implementation. It is an implementation proposal only; no application changes are included here. Implementation should begin only after this plan is approved.
+
+The work retains the existing .NET 11 and .NET MAUI targets, uses the project JSON file as the learning-content source of truth, keeps application preferences in local settings JSON, and introduces no database. Existing project files must remain readable and unknown JSON properties must survive edits and saves.
+
+The requirements name `docs/design/scorm-ide-mockup.png`, but that exact file is not present in the repository. The available visual reference, `docs/design/SCORM Course IDE Preview.png`, was used for this analysis.
+
+## Existing solution and reusable functionality
+
+The solution already separates UI from a UI-independent Core project:
+
+- `src/ScormFactory.App` is a .NET MAUI app targeting Windows and Mac Catalyst. `MainPage.xaml` and `MainPage.xaml.cs` currently provide a single-page project/generation workflow.
+- `src/ScormFactory.Core` owns course parsing, validation, template rendering, generation, project persistence and SCORM 1.2 packaging.
+- `tests/ScormFactory.Core.Tests` contains xUnit coverage for generation, packaging, project settings, recent projects and parsing.
+
+Reusable functionality:
+
+- **Project opening and source data:** `ProjectStore.OpenAsync` reads and validates a project JSON file and retains its original JSON text in `OpenProject`. `CourseParser` rejects malformed JSON, duplicate properties, unsupported schema versions and invalid required fields.
+- **Preserving project data:** `ProjectStore.SetOutputFolderAsync` updates JSON through `JsonNode`, checks that the file has not changed externally, and writes atomically through `AtomicFile`. Tests verify that unrelated and unknown properties survive this operation. This is a useful foundation for a generalized, conflict-aware page/project save path.
+- **Project-specific output setting:** `projectSettings.outputFolder` is already persisted in project JSON; older projects without `projectSettings` remain supported.
+- **Application-local persistence:** `ApplicationSettingsStore` atomically stores recent projects and bookmarks in local settings JSON. `ProjectAccess` handles platform-specific file access, including macOS security-scoped bookmarks. Add layout preferences here rather than to project content.
+- **Rendering and export:** `TemplateRenderer`, `NavigationBuilder`, `CourseGenerator` and `Scorm12Packager` implement the existing template placeholder rules, multi-page HTML generation, shared asset copying and SCORM 1.2 ZIP packaging. `CourseGenerator` validates and renders all pages before writing a new version folder and does not overwrite prior outputs.
+- **Existing UI actions:** `MainPage` already opens/reopens/closes projects, chooses and persists an output folder, generates a course, creates a SCORM ZIP, opens generated output and reports errors/status. Preserve these behaviors and route them through the new workspace instead of replacing their underlying services.
+- **Templates and assets:** `TemplateFolderProvider` resolves the configured platform template folder, and the sample templates/assets demonstrate the current rendering contract.
+
+## Current gaps and contract mismatches
+
+The current UI has no menu bar, IDE workspace, activity bar, Project Explorer, Page List, document tabs, page editor, page settings, template catalog, embedded browser, split layout or status bar. It has no New Project, Save/Save As, Reports, project validation command or persistent workspace-layout preferences.
+
+The parsed project contract is narrower than the mockup:
+
+- The supported course shape has `course.title`, `course.identifier`, `course.language`, and an ordered, flat `pages[]` list. A page has `id`, `templateId` and string-valued `content`; it has no first-class title, chapter/module, language, learning-objectives, completion-rule, duration or voice-over properties.
+- Some sample pages have `content.title`, but this is content supplied to a template, not a required or guaranteed page-title field.
+- Templates are HTML files resolved by `templateId`; there is no template metadata catalog for descriptions, supported/required/optional properties or validation rules.
+- The renderer currently produces the complete course for export. It does not expose a page-preview service or a WebView-hosted preview flow.
+- Existing validation covers the current JSON contract and generation/template errors. It does not include a JSON Schema, rich page validation statuses or template metadata-based validation.
+
+These are scope/contract decisions, not reasons to fabricate data. Until a compatible schema extension is approved, show the actual flat page structure, derive a display title only when a defined field is present (otherwise use the page ID), and label unavailable metadata/settings as unavailable. If chapter grouping or the additional page/project properties are mandatory, define an additive, versioned JSON contract and backward-compatibility behavior before implementing them.
+
+## Proposed phases
+
+### Phase 0 — Contract and platform feasibility gate
+
+**Work**
+
+- Confirm whether the initial IDE supports the current flat `pages[]` schema only, or whether chapter/page-property and project-setting extensions are required. Define how display titles are obtained and which page settings are actually editable.
+- Decide the representation for template metadata. The current repository provides template IDs and HTML files only; any descriptions or rules need an explicit metadata source (for example, an optional sidecar file) and fallback behavior.
+- Validate MAUI `WebView` local-file/relative-asset behavior on both Windows and Mac Catalyst, including navigation between generated page files and refresh behavior.
+- Select and prototype a MAUI-compatible JSON editor control that provides syntax highlighting, line numbers and editing operations on both targets. Do not change the UI framework; avoid locking in an editor dependency until its target-platform and licensing/package suitability are confirmed.
+- Define workspace state, save/dirty-state ownership, error-display conventions, and how the existing generation/export commands integrate.
+
+**Acceptance criteria**
+
+- The supported JSON fields and the treatment of unsupported mockup properties are documented with concrete examples from existing projects.
+- Template metadata source/fallback is agreed; the UI will not claim rules that cannot be read from available metadata.
+- A minimal editor and embedded-WebView proof of concept builds and runs on both supported desktop targets, or platform-specific limitations and an accepted fallback are recorded.
+- No project schema, UI framework or database change is made without explicit approval.
+
+**Dependencies:** None. This is the prerequisite decision gate for Phases 1–6.
+
+**Technical risks:** MAUI control/library compatibility may differ by target; a rich editor may require an additional package. WebView file-origin security and local asset resolution may differ across Windows and Mac Catalyst. The current data model does not express several mockup concepts.
+
+### Phase 1 — IDE shell, command routing and status foundation
+
+**Work**
+
+- Replace the single-workflow presentation with a MAUI IDE shell matching the reference: English File/Edit/Project/View/Tools/Help menus, toolbar, left activity bar, resizable panel regions, workspace and status bar.
+- Add command/state routing so actions are enabled only when applicable. Move the current open/close, output-folder, generate, package and open-output actions into the shell without changing their Core behavior.
+- Provide explicit, non-operational/disabled affordances for activity areas and commands that do not yet have working functionality. Do not make Reports or Templates appear operational before their behavior exists.
+- Introduce an application workspace state model for the current project, current selection, open documents, busy/error state and unsaved state.
+
+**Acceptance criteria**
+
+- The app builds for existing MAUI targets and starts in a stable shell.
+- Existing project open/recent-project, output-folder, generate, SCORM ZIP and open-output flows remain reachable and behave as before.
+- The required menus and toolbar actions are present; inapplicable actions are disabled, and unimplemented areas are clearly identified.
+- The shell adapts to supported desktop window sizes, and users can resize the principal workspace panes.
+- All visible application text is English.
+
+**Dependencies:** Phase 0.
+
+**Technical risks:** The reference is desktop-oriented while MAUI layout behavior and platform window/menu integration differ by target. Reworking the existing page can accidentally hide working project/export controls unless workflows are preserved and tested.
+
+### Phase 2 — Project Explorer and searchable Page List
+
+**Work**
+
+- Build a Project Explorer from the loaded `OpenProject` JSON/model, not hardcoded content. Show project name/settings, course and pages in their defined order.
+- Build a searchable Page List with page number/order, display title, template ID, validation status and media availability status. Synchronize selection bidirectionally with the Explorer and workspace.
+- Implement the current supported model honestly: the existing schema is a flat ordered `pages[]` list, so do not invent chapters or module groupings. Use a defined page-title value only when present and otherwise fall back to the page ID.
+- Add a project-structure adapter/view model so UI tree/list components do not depend on direct JSON parsing.
+
+**Acceptance criteria**
+
+- Every page in a loaded project appears exactly once in the Explorer and Page List in JSON order; no sample or hardcoded pages appear.
+- Search filters the list without changing source order, and selecting a page from either view updates both selections.
+- Missing optional title/metadata is represented by a documented fallback or unavailable state, not invented content.
+- Chapter/module hierarchy is shown only if Phase 0 approved and the project contract actually represents it.
+- Project file-open and generator behavior remain unchanged.
+
+**Dependencies:** Phase 1; Phase 0's schema/title decision.
+
+**Technical risks:** `CourseDefinition` currently exposes only required fields and a flat page list. Unknown project properties must remain available for preservation, while UI display should use validated structured data. Media existence cannot be reliably determined until the project/media path convention is defined.
+
+### Phase 3 — Multi-document page editor and safe save path
+
+**Work**
+
+- Add tabbed documents so multiple pages can be opened, switched and closed independently. Indicate the selected page and unsaved state per document.
+- Add a JSON editor for only the selected page fragment, with the Phase 0-approved editor control, syntax highlighting, line numbers, search, undo/redo and normal copy/paste.
+- Add page-fragment parsing/validation and a safe project edit/save service in Core. Apply only valid edits to the in-memory project; preserve unknown root, project, page and content properties. Saving must update the original project JSON without overwriting unrelated content.
+- Extend the existing external-change check and atomic-write approach beyond output-folder changes. Define handling for Save, Save As, invalid edits, close-project and app-exit with unsaved changes.
+
+**Acceptance criteria**
+
+- Two or more pages can be open in separate tabs and retain their independent editor text/dirty state when switching.
+- The editor displays and edits only the selected page JSON fragment.
+- Invalid page JSON/schema edits are visibly marked, do not replace the last valid in-memory page, do not refresh the preview, and cannot corrupt/overwrite the project file.
+- Saving a valid page changes only that page's intended JSON fragment; unknown properties and all unrelated page/project data remain intact.
+- External modifications are detected and surfaced rather than silently overwritten; writes remain atomic.
+- Save As preserves the project data and redirects the active project only after a successful save.
+
+**Dependencies:** Phases 0–2. The safe Core save mechanism is required before exposing page edits as persistent.
+
+**Technical risks:** JSON editing at fragment level while preserving comments/formatting is not supported by `System.Text.Json`; current project files are ordinary JSON and unknown values can be preserved structurally, but exact whitespace/property ordering may change on serialization. Concurrent external writes and invalid partial edits require clear document-vs-project state ownership.
+
+### Phase 4 — Shared rendering path, embedded preview and split layouts
+
+**Work**
+
+- Extract or introduce a UI-independent page/course rendering service so preview and export use the same template, placeholder, navigation and asset behavior. Keep `CourseGenerator` and SCORM packaging behavior compatible.
+- Add an embedded MAUI `WebView` preview for the selected page. Supply required CSS/JavaScript/media assets and page navigation through a controlled local preview output/cache; do not create a separate template implementation.
+- Add manual refresh, short debounced refresh after valid edits, desktop/tablet/mobile viewport presets, zoom and external-browser opening.
+- Add JSON-only, preview-only and split modes. Default to split and allow independent resizing. Keep the last successful preview visible when a later render fails.
+
+**Acceptance criteria**
+
+- Preview output is rendered by the same Core rendering path as exported courses and reflects the selected page and current valid project data.
+- Existing generated HTML/SCORM output remains unchanged for existing projects, verified by Core regression tests.
+- Relative styles, scripts, images, audio and video resolve in the embedded preview where the current template/media contract supports them; failure/missing media is reported without crashing the workspace.
+- Manual refresh works; valid edits refresh after debounce; invalid edits leave the last successful preview intact.
+- All three layout modes work, split is the default, panel resizing works, and the Phase 0-tested behavior works on both supported targets.
+- Preview navigation stays within the preview experience; opening externally is an explicit action.
+
+**Dependencies:** Phases 0–3. The safe valid-edit signal from Phase 3 drives preview refresh; Phase 0's WebView spike gates the local preview strategy.
+
+**Technical risks:** WebView local-file security, media path conventions and platform-specific viewport/zoom support may require platform handlers or controlled preview files. A separate preview renderer would cause behavior drift, so shared rendering extraction must be tested against export output.
+
+### Phase 5 — Page settings, template information and project settings
+
+**Work**
+
+- Add Page Settings and Template Info views for the selected tab/page.
+- Populate editable fields only from the supported, approved project contract. Current guaranteed page fields are `id`, `templateId` and string-valued `content`; course title/language and `projectSettings.outputFolder` are project-level data already supported.
+- Add a template catalog/metadata reader for IDs, file availability and agreed metadata. Until descriptions/rules are supplied, display only verifiable information (for example, template ID and whether its HTML file is available).
+- Add project settings for current project values and preserve unknown values. Add any additional project settings only when Phase 0 approved their additive JSON representation.
+
+**Acceptance criteria**
+
+- Page settings are bound to the selected page and save through the same safe, conflict-aware project save path as the JSON editor.
+- The output-folder field uses the existing picker/validation/persistence behavior.
+- Settings absent from the supported schema are visibly unavailable or disabled; editing one cannot silently add incompatible fields.
+- Template Info never fabricates descriptions, required/optional properties or validation rules; missing metadata is clearly indicated.
+- The template list reports file availability based on the configured template folder and handles an unconfigured/inaccessible folder clearly.
+
+**Dependencies:** Phases 0, 1, 3 and 4 (for selection, save path and final UI integration).
+
+**Technical risks:** The mockup requests properties absent from the current schema. Adding fields without a schema/version and migration policy could make existing validation or generation incompatible. Template HTML placeholder inspection can identify required content keys but cannot supply descriptions or distinguish optional properties without metadata.
+
+### Phase 6 — Validation, error handling and persistent workspace preferences
+
+**Work**
+
+- Add explicit JSON/project validation status and project-level Validate command. Reuse `CourseParser` and generation/render validation; report page-specific errors and warnings without discarding valid prior state.
+- Handle project open/save failures, unavailable output/template folders, missing media and rendering failures in the workspace with actionable messages.
+- Extend local application settings JSON with the user's layout mode and supported pane/window preferences. Keep these out of project files. Use the existing atomic local-settings writer and retain recent-project/bookmark behavior.
+- Warn before closing a dirty document/project or exiting; make recovery/cancellation choices explicit.
+- Complete status-bar data using actual available values: project filename, output folder, JSON/project validation, schema version, unsaved state, and runtime version only if the app can reliably obtain it.
+
+**Acceptance criteria**
+
+- Invalid JSON, invalid project structure, render failures, missing/unavailable files and save failures produce meaningful errors while the shell remains usable.
+- The last valid model and last successful preview remain available after invalid edits/render failures.
+- Validate updates page and project statuses without writing project data or generating output.
+- Closing/exiting with unsaved changes offers a way to cancel and return to editing.
+- Layout preferences persist across restarts in application-local settings JSON; existing recent projects and bookmarks still load and save.
+- Status values are derived from actual state; unavailable schema/runtime information is shown as unavailable rather than guessed.
+
+**Dependencies:** Phases 1, 3–5; persistence changes require the Phase 0 preference contract.
+
+**Technical risks:** Validation must distinguish an invalid edit buffer from the last valid project. A settings-file migration/defaulting error could affect existing recent projects/bookmarks. Runtime version may not be a meaningful value in a desktop authoring app.
+
+### Phase 7 — Visual refinement, regression coverage and release verification
+
+**Work**
+
+- Refine spacing, icons, typography, focus/keyboard behavior, accessibility labels, empty/loading/error states and resizing against the available mockup.
+- Add focused Core tests for page-fragment validation/update, unknown-property preservation, conflict detection and shared preview/export rendering.
+- Add MAUI UI tests where supported and a manual Windows/Mac Catalyst smoke-test checklist for workflows that cannot be reliably automated.
+- Update README/design documentation for supported project fields, template metadata, preview limitations, preferences and implemented/deferred activity areas.
+- Verify existing generation, SCORM packaging, recent projects, output-folder access and platform file-access behavior.
+
+**Acceptance criteria**
+
+- The workspace resembles the available visual reference while remaining usable at supported desktop window sizes.
+- Automated Core tests cover the new edit/save/render behaviors; existing Core tests continue to pass.
+- The app builds and is smoke-tested on Windows and Mac Catalyst for opening, editing, saving, previewing, validation, exporting, dirty-close warnings and preference restoration.
+- Existing SCORM generation/export remains functional and produces no unintended change to output behavior.
+- No database or UI-framework change has been introduced; project JSON remains the source of truth and unknown fields survive save/reopen.
+- Relevant documentation matches the implemented contract and accurately labels deferred/unavailable functionality.
+
+**Dependencies:** Phases 1–6.
+
+**Technical risks:** UI automation and MAUI desktop testing may be limited by platform runners. Visual similarity can vary between Windows and Mac Catalyst controls; prioritize functional parity and an accessible, coherent layout over pixel-identical native chrome.
+
+## Phase dependency summary
+
+| Phase | Depends on |
+|---|---|
+| 0. Contract/platform gate | None |
+| 1. IDE shell | 0 |
+| 2. Explorer and Page List | 0, 1 |
+| 3. Tabbed JSON editor and safe save | 0, 1, 2 |
+| 4. Shared preview and layouts | 0, 1, 3 |
+| 5. Settings and template information | 0, 1, 3, 4 |
+| 6. Validation, errors and preferences | 0, 1, 3, 4, 5 |
+| 7. Refinement and verification | 1–6 |
+
+## Approval gates and non-goals
+
+Before Phases 2–5, approve the handling of the flat page schema versus the requested chapter hierarchy, the source of page titles, whether unsupported page/project properties may be added, and whether template metadata is to be introduced. Until approved, the implementation should remain compatible with existing schema version `1.0` and should not represent absent features as functional.
+
+This work does not include a database, replacement UI framework, unrelated refactoring, silent project-file migration, or a new SCORM format. Existing generation and SCORM 1.2 packaging remain supported throughout.
