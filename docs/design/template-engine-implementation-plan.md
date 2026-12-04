@@ -144,8 +144,9 @@ The library loader should:
 - Detect missing/incompatible dependencies and component cycles before a package is eligible.
 - Exclude disabled, invalid, ambiguous, or unresolved packages from the AI-facing catalogue.
 - Provide explicit reload plus debounced file-system change reload; publish a new immutable catalogue
-  snapshot only after discovery/validation completes. A failed reload must report its error and retain
-  the last known-good snapshot.
+  snapshot only after discovery/validation completes. A failed reload must report its error; changed or
+  unverified packages must not remain eligible through a stale snapshot. A failed library-wide scan
+  exposes an error rather than a stale success.
 - Avoid keeping template contents compiled into the application. Cache parsed metadata/schema and
   compiled Scriban templates by package path/version, invalidating those entries when reloading.
 
@@ -244,6 +245,10 @@ metadata, package identity/version rules, dependency version syntax, disabled-pa
 legacy version resolution, JSON Schema dialect, and catalogue output shape. Record the approved
 contracts and update this plan or companion design documentation. No template engine implementation.
 
+**Review draft:** [Phase 0 proposed contracts](template-engine-phase-0-contracts.md) contains proposed
+schemas, examples, behavior and migration decisions. These are not approved or existing template
+specifications; Phase 0 exits only when the user approves the proposed contracts.
+
 **Acceptance criteria**
 
 - Each requested template has an agreed schema and standard/minimal/extensive/invalid example.
@@ -304,7 +309,8 @@ the first templates to exercise media and structured iteration.
   dependency path.
 - Identical resources are included once; conflicting resources are reported, not silently overwritten.
 - INF-02 and INF-14 render their standard/minimal/extensive examples and reject invalid examples.
-- Media references resolve only to declared, package-contained resources; missing/unsafe paths fail.
+- Media references resolve only to safe project-relative files as specified in the Phase 0 proposal;
+  missing or unsafe paths fail.
 - Output remains standalone and all page resources are available in preview and exported courses.
 
 ### Phase 4 — Interactive Accordion
@@ -408,7 +414,7 @@ template-engine issues found by these checks.
 - Preserve generated `index.html`, page filenames, `course-metadata.json`, relative links, and
   SCORM 1.2 packaging assumptions unless a compatibility test demonstrates a necessary change.
 - Continue rendering in memory before export writes. A failed library reload or render must not corrupt
-  existing project or output files.
+  existing project or output files; stale validation must not leave changed packages catalogue-eligible.
 - Preserve current preview behavior that retains the last successful preview after a failed render.
 - Keep current project persistence and application preferences file-based; do not add a database.
 - Pin the external runtime version in generated output/metadata so an already-exported course remains
