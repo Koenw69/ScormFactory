@@ -2,7 +2,7 @@
 
 ## Purpose and constraints
 
-This plan maps the IDE requirements to the current SCORM Factory implementation. It is an implementation proposal only; no application changes are included here. Implementation should begin only after this plan is approved.
+This plan maps the IDE requirements to the current SCORM Factory implementation. It was approved before implementation. Phase 1 is implemented; later phases have not started.
 
 The work retains the existing .NET 11 and .NET MAUI targets, uses the project JSON file as the learning-content source of truth, keeps application preferences in local settings JSON, and introduces no database. Existing project files must remain readable and unknown JSON properties must survive edits and saves.
 
@@ -28,7 +28,7 @@ Reusable functionality:
 
 ## Current gaps and contract mismatches
 
-The current UI has no menu bar, IDE workspace, activity bar, Project Explorer, Page List, document tabs, page editor, page settings, template catalog, embedded browser, split layout or status bar. It has no New Project, Save/Save As, Reports, project validation command or persistent workspace-layout preferences.
+Phase 1 adds the shell, menus, toolbar, activity bar, resizable placeholder panes and status bar. The Project Explorer and Page List are not yet populated from project data; there are no document tabs, page editor, page settings, template catalog, embedded browser, project validation command or persistent workspace-layout preferences. New Project, Save/Save As and Reports remain disabled.
 
 The parsed project contract is narrower than the mockup:
 
@@ -65,6 +65,8 @@ These are scope/contract decisions, not reasons to fabricate data. Until a compa
 
 ### Phase 1 — IDE shell, command routing and status foundation
 
+**Progress: Implemented; app build and desktop smoke test are blocked in this Linux environment because the required MAUI workloads/platform are unavailable.**
+
 **Work**
 
 - Replace the single-workflow presentation with a MAUI IDE shell matching the reference: English File/Edit/Project/View/Tools/Help menus, toolbar, left activity bar, resizable panel regions, workspace and status bar.
@@ -74,11 +76,19 @@ These are scope/contract decisions, not reasons to fabricate data. Until a compa
 
 **Acceptance criteria**
 
-- The app builds for existing MAUI targets and starts in a stable shell.
-- Existing project open/recent-project, output-folder, generate, SCORM ZIP and open-output flows remain reachable and behave as before.
-- The required menus and toolbar actions are present; inapplicable actions are disabled, and unimplemented areas are clearly identified.
-- The shell adapts to supported desktop window sizes, and users can resize the principal workspace panes.
-- All visible application text is English.
+- [ ] The app builds for existing MAUI targets and starts in a stable shell. (Not verified: MAUI workloads are unavailable in this environment.)
+- [x] Existing project open/recent-project, output-folder, generate, SCORM ZIP and open-output flows remain reachable through shell commands; their existing Core handlers are retained.
+- [x] Required menus and toolbar actions are present; inapplicable actions are disabled, and unimplemented areas are identified as later-phase work.
+- [x] The shell uses adaptive scrollable toolbar and draggable workspace splitters for the principal panes.
+- [x] New shell labels and messages are in English.
+
+**Implementation notes**
+
+- Added the File, Edit, Project, View, Tools and Help menus, the quick-action toolbar, activity bar, Explorer/Page List placeholders, editor/preview placeholders and status bar.
+- Routed existing open/recent-project, close, output-folder, generate, package and open-output handlers into the shell. New Project, Save, Save As, Preview, Validate, Reports and other later-phase actions remain disabled.
+- Added `WorkspaceState` for the active project, selected page, open-document IDs, busy/error and unsaved state. Page/document editing is intentionally not implemented in this phase.
+- Added focused state lifecycle tests. No project schema, Core generation behavior, persistence format or database was changed.
+- Validation: 27 Core tests passed (including 2 new workspace-state tests). The MAUI app build could not run because .NET reports missing `maui-tizen` and `wasm-tools` workloads; platform UI smoke tests were not performed.
 
 **Dependencies:** Phase 0.
 

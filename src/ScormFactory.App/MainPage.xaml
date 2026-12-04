@@ -2,30 +2,160 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="ScormFactory.App.MainPage">
-    <Grid Padding="16" RowSpacing="10" RowDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto,*">
-        <HorizontalStackLayout Grid.Row="0" Spacing="8">
-            <Button x:Name="OpenProjectButton" Text="Open Project" Clicked="OnOpenProject" />
-            <Button x:Name="CloseProjectButton" Text="Close Project" Clicked="OnCloseProject" IsEnabled="False" />
-        </HorizontalStackLayout>
-        <Label x:Name="ProjectLabel" Grid.Row="1" Text="No project open" FontAttributes="Bold" />
-        <ScrollView Grid.Row="2" MinimumHeightRequest="100">
-            <VerticalStackLayout x:Name="RecentProjects" Spacing="4">
-                <Label Text="Recent projects" FontAttributes="Bold" />
-            </VerticalStackLayout>
+    <ContentPage.MenuBarItems>
+        <MenuBarItem Text="File">
+            <MenuFlyoutItem Text="New Project" IsEnabled="False" />
+            <MenuFlyoutItem x:Name="OpenProjectMenuItem" Text="Open Project..." Clicked="OnOpenProject" />
+            <MenuFlyoutItem Text="Save" IsEnabled="False" />
+            <MenuFlyoutItem Text="Save As..." IsEnabled="False" />
+            <MenuFlyoutItem x:Name="CloseProjectMenuItem" Text="Close Project" Clicked="OnCloseProject" IsEnabled="False" />
+            <MenuFlyoutSeparator />
+            <MenuFlyoutItem Text="Exit" Clicked="OnExit" />
+        </MenuBarItem>
+        <MenuBarItem Text="Edit">
+            <MenuFlyoutItem Text="Undo" IsEnabled="False" />
+            <MenuFlyoutItem Text="Redo" IsEnabled="False" />
+            <MenuFlyoutItem Text="Cut" IsEnabled="False" />
+            <MenuFlyoutItem Text="Copy" IsEnabled="False" />
+            <MenuFlyoutItem Text="Paste" IsEnabled="False" />
+            <MenuFlyoutItem Text="Find" IsEnabled="False" />
+        </MenuBarItem>
+        <MenuBarItem Text="Project">
+            <MenuFlyoutItem x:Name="ChooseFolderMenuItem" Text="Choose Output Folder..." Clicked="OnChooseFolder" IsEnabled="False" />
+            <MenuFlyoutItem x:Name="GenerateMenuItem" Text="Generate Course" Clicked="OnGenerate" IsEnabled="False" />
+            <MenuFlyoutItem x:Name="PackageMenuItem" Text="Create SCORM 1.2 ZIP" Clicked="OnCreateScormPackage" IsEnabled="False" />
+            <MenuFlyoutItem x:Name="OpenCourseMenuItem" Text="Open Generated Course" Clicked="OnOpenCourse" IsEnabled="False" />
+            <MenuFlyoutItem x:Name="OpenFolderMenuItem" Text="Open Output Folder" Clicked="OnOpenFolder" IsEnabled="False" />
+        </MenuBarItem>
+        <MenuBarItem Text="View">
+            <MenuFlyoutItem Text="Project Explorer" IsEnabled="False" />
+            <MenuFlyoutItem Text="Page List" IsEnabled="False" />
+            <MenuFlyoutSeparator />
+            <MenuFlyoutItem Text="JSON Only" IsEnabled="False" />
+            <MenuFlyoutItem Text="Preview Only" IsEnabled="False" />
+            <MenuFlyoutItem Text="Split View" IsEnabled="False" />
+        </MenuBarItem>
+        <MenuBarItem Text="Tools">
+            <MenuFlyoutItem Text="Validate Project" IsEnabled="False" />
+            <MenuFlyoutItem Text="Templates" IsEnabled="False" />
+            <MenuFlyoutItem Text="Components" IsEnabled="False" />
+            <MenuFlyoutItem Text="Reports" IsEnabled="False" />
+        </MenuBarItem>
+        <MenuBarItem Text="Help">
+            <MenuFlyoutItem Text="About SCORM Factory" Clicked="OnAbout" />
+        </MenuBarItem>
+    </ContentPage.MenuBarItems>
+
+    <Grid RowDefinitions="Auto,*,Auto" BackgroundColor="#F3F5FA">
+        <ScrollView Grid.Row="0" Orientation="Horizontal" BackgroundColor="White">
+            <HorizontalStackLayout Padding="12,7" Spacing="8" VerticalOptions="Center">
+                <Button x:Name="NewProjectButton" Text="New Project" IsEnabled="False" />
+                <Button x:Name="OpenProjectButton" Text="Open Project" Clicked="OnOpenProject" />
+                <Button x:Name="CloseProjectButton" Text="Close Project" Clicked="OnCloseProject" IsEnabled="False" />
+                <Button x:Name="SaveButton" Text="Save" IsEnabled="False" />
+                <Button x:Name="SaveAsButton" Text="Save As..." IsEnabled="False" />
+                <BoxView WidthRequest="1" HeightRequest="28" Color="#CDD3E0" VerticalOptions="Center" />
+                <Button x:Name="PreviewButton" Text="Preview" IsEnabled="False" />
+                <Button x:Name="ValidateButton" Text="Validate" IsEnabled="False" />
+                <Button x:Name="ExportButton" Text="Export" Clicked="OnGenerate" IsEnabled="False" />
+                <Button x:Name="ReportsButton" Text="Reports" IsEnabled="False" />
+                <ActivityIndicator x:Name="Busy" IsRunning="False" VerticalOptions="Center" />
+            </HorizontalStackLayout>
         </ScrollView>
-        <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <Label x:Name="OutputFolderLabel" Text="Output folder: (not selected)" VerticalOptions="Center" LineBreakMode="MiddleTruncation" />
-            <Button x:Name="ChooseButton" Grid.Column="1" Text="Choose Output Folder" Clicked="OnChooseFolder" IsEnabled="False" />
+
+        <Grid x:Name="WorkspaceGrid" Grid.Row="1" ColumnDefinitions="68,260,6,*">
+            <VerticalStackLayout Grid.Column="0" Padding="4,12" Spacing="10" BackgroundColor="#E8ECF6">
+                <Border Padding="5,12" BackgroundColor="#D7E5FF" StrokeThickness="0">
+                    <Label Text="Project" HorizontalTextAlignment="Center" TextColor="#183D7A" />
+                </Border>
+                <Button Text="Templates" IsEnabled="False" />
+                <Button Text="Media" IsEnabled="False" />
+                <Button Text="Components" IsEnabled="False" />
+                <Button Text="Reports" IsEnabled="False" />
+                <Label Text="Later phases" FontSize="10" HorizontalTextAlignment="Center" TextColor="#667085" />
+            </VerticalStackLayout>
+
+            <Grid x:Name="LeftPanelGrid" Grid.Column="1" Padding="8" RowDefinitions="*,6,*,Auto" RowSpacing="8">
+                <Border Padding="0" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
+                    <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="4">
+                        <Label Text="Project Explorer" Padding="10,8" FontAttributes="Bold" BackgroundColor="#E8ECF6" />
+                        <Label Grid.Row="1" Text="Project structure will appear here in Phase 2."
+                               Padding="10,4" FontSize="11" TextColor="#667085" />
+                        <Label Grid.Row="2" Text="Recent Projects" Padding="10,4" FontAttributes="Bold" FontSize="12" />
+                        <ScrollView Grid.Row="3" Padding="8,0">
+                            <VerticalStackLayout x:Name="RecentProjects" Spacing="4" />
+                        </ScrollView>
+                    </Grid>
+                </Border>
+                <BoxView x:Name="LeftPanelSplitter" Grid.Row="1" Color="#C7CEDB">
+                    <BoxView.GestureRecognizers>
+                        <PanGestureRecognizer PanUpdated="OnLeftPanelSplitterPanUpdated" />
+                    </BoxView.GestureRecognizers>
+                </BoxView>
+                <Border Grid.Row="2" Padding="0" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
+                    <Grid RowDefinitions="Auto,*">
+                        <Label Text="Page List" Padding="10,8" FontAttributes="Bold" BackgroundColor="#E8ECF6" />
+                        <Label Grid.Row="1" Text="Page search and details will be available in Phase 2."
+                               Padding="12" FontSize="12" TextColor="#667085" VerticalOptions="Center" />
+                    </Grid>
+                </Border>
+                <Label x:Name="TemplateFolderLabel" Grid.Row="3" FontSize="10" TextColor="#667085" />
+            </Grid>
+
+            <BoxView x:Name="SidebarSplitter" Grid.Column="2" Color="#C7CEDB">
+                <BoxView.GestureRecognizers>
+                    <PanGestureRecognizer PanUpdated="OnSidebarSplitterPanUpdated" />
+                </BoxView.GestureRecognizers>
+            </BoxView>
+
+            <Grid x:Name="MainContentGrid" Grid.Column="3" Padding="10" RowDefinitions="Auto,*" RowSpacing="8">
+                <Grid ColumnDefinitions="*,Auto" Padding="12,8" BackgroundColor="White">
+                    <Label x:Name="WorkspaceTitleLabel" Text="Workspace" FontAttributes="Bold" VerticalOptions="Center" />
+                    <Label Grid.Column="1" Text="Editor and preview are planned for later phases"
+                           FontSize="11" TextColor="#667085" VerticalOptions="Center" />
+                </Grid>
+                <Grid x:Name="EditorPreviewGrid" Grid.Row="1" ColumnDefinitions="*,6,*" ColumnSpacing="0">
+                    <Border Padding="16" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
+                        <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="10">
+                            <Label Text="Editor Workspace" FontAttributes="Bold" FontSize="16" />
+                            <Label Grid.Row="1" Text="Page tabs and JSON editing will be added in later phases."
+                                   FontSize="13" TextColor="#667085" />
+                            <Label x:Name="ProjectSummaryLabel" Grid.Row="2" Text="No project open"
+                                   FontSize="13" LineBreakMode="WordWrap" />
+                            <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <Label x:Name="OutputFolderLabel" Text="Output folder: (not selected)"
+                                       FontSize="12" TextColor="#475467" VerticalOptions="Center"
+                                       LineBreakMode="MiddleTruncation" />
+                                <Button x:Name="ChooseButton" Grid.Column="1" Text="Choose Output Folder"
+                                        Clicked="OnChooseFolder" IsEnabled="False" />
+                            </Grid>
+                            <Grid Grid.Row="4" RowDefinitions="Auto,*" RowSpacing="4">
+                                <Label Text="Status details (select text to copy)" FontSize="12" FontAttributes="Bold" />
+                                <Editor x:Name="StatusEditor" Grid.Row="1" IsReadOnly="True"
+                                        MinimumHeightRequest="80" AutomationId="StatusEditor" />
+                            </Grid>
+                        </Grid>
+                    </Border>
+                    <BoxView x:Name="WorkspaceSplitter" Grid.Column="1" Color="#C7CEDB">
+                        <BoxView.GestureRecognizers>
+                            <PanGestureRecognizer PanUpdated="OnWorkspaceSplitterPanUpdated" />
+                        </BoxView.GestureRecognizers>
+                    </BoxView>
+                    <Border Grid.Column="2" Padding="16" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
+                        <VerticalStackLayout Spacing="10">
+                            <Label Text="Preview" FontAttributes="Bold" FontSize="16" />
+                            <Label Text="Embedded learner preview will be implemented in a later phase."
+                                   FontSize="13" TextColor="#667085" />
+                        </VerticalStackLayout>
+                    </Border>
+                </Grid>
+            </Grid>
         </Grid>
-        <Label x:Name="TemplateFolderLabel" Grid.Row="4" FontSize="12" TextColor="Gray" />
-        <HorizontalStackLayout Grid.Row="5" Spacing="8">
-            <Button x:Name="GenerateButton" Text="Generate" Clicked="OnGenerate" IsEnabled="False" />
-            <Button x:Name="PackageButton" Text="Create SCORM 1.2 ZIP" Clicked="OnCreateScormPackage" IsEnabled="False" />
-            <Button x:Name="OpenCourseButton" Text="Open Course" Clicked="OnOpenCourse" IsEnabled="False" />
-            <Button x:Name="OpenFolderButton" Text="Open Latest Version Folder" Clicked="OnOpenFolder" IsEnabled="False" />
-            <ActivityIndicator x:Name="Busy" IsRunning="False" />
-        </HorizontalStackLayout>
-        <Label Grid.Row="6" Text="Status (select text to copy)" FontAttributes="Bold" />
-        <Editor x:Name="StatusEditor" Grid.Row="7" IsReadOnly="True" MinimumHeightRequest="140" AutomationId="StatusEditor" />
+
+        <Grid Grid.Row="2" Padding="12,6" ColumnDefinitions="*,Auto" BackgroundColor="#E8ECF6">
+            <Label x:Name="StatusLabel" Text="Ready" FontSize="12" VerticalOptions="Center" />
+            <Label x:Name="ProjectStatusLabel" Grid.Column="1" Text="No project open"
+                   FontSize="12" VerticalOptions="Center" />
+        </Grid>
     </Grid>
 </ContentPage>

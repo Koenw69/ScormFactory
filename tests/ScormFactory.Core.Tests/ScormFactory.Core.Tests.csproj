@@ -13,5 +13,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\ScormFactory.Core\ScormFactory.Core.csproj" />
     <None Include="..\..\Samples\**\*" LinkBase="Samples" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="..\..\src\ScormFactory.App\WorkspaceState.cs" Link="WorkspaceState.cs" />
   </ItemGroup>
 </Project>
