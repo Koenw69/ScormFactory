@@ -245,9 +245,9 @@ metadata, package identity/version rules, dependency version syntax, disabled-pa
 legacy version resolution, JSON Schema dialect, and catalogue output shape. Record the approved
 contracts and update this plan or companion design documentation. No template engine implementation.
 
-**Review draft:** [Phase 0 proposed contracts](template-engine-phase-0-contracts.md) contains proposed
-schemas, examples, behavior and migration decisions. These are not approved or existing template
-specifications; Phase 0 exits only when the user approves the proposed contracts.
+**Decision:** [Phase 0 contracts](template-engine-phase-0-contracts.md) records the schemas, examples,
+behavior and migration decisions approved by the user on 2026-12-04. These are newly agreed contracts,
+not pre-existing template specifications. Phase 1 was separately authorized on 2026-12-04.
 
 **Acceptance criteria**
 

@@ -50,6 +50,22 @@ them explicitly in the HTML templates using their root-level names, such as
 `<script src="scorm.js" defer></script>`; files are not loaded automatically. Asset filenames must be unique
 ignoring case. Subdirectories and non-JavaScript extra assets are not copied.
 
+### Versioned library discovery (Phase 1)
+
+The configured folder can also contain a versioned external library alongside the legacy files.
+The [Phase 0 contracts](docs/design/template-engine-phase-0-contracts.md) describe `library.json`,
+package directories, metadata and dependency identities. The IDE discovers packages when this folder
+is configured and shows discovery diagnostics in Template Info when `library.json` exists.
+Changes trigger a debounced reload; callers can also explicitly call `TemplateLibrary.ReloadAsync`.
+`GetSnapshotAsync` rescans from disk and returns an immutable snapshot. Symbolic links within the
+library are currently rejected, including links that point inside the library.
+
+Core exposes `TemplateLibrary.GetCatalogueJsonAsync` for machine-readable catalogue consumers. It
+reports library-wide scan errors instead of a successful empty result. **The catalogue is intentionally
+empty in Phase 1**: metadata discovery is not the complete schema, rendering, browser and runtime
+validation required for publication. The versioned packages are not yet usable for project rendering;
+existing `text-page` preview and export remain unchanged. No AI endpoint or service is added in this phase.
+
 **macOS (sandbox):** a stored path does not grant access. `Platforms/MacCatalyst/Entitlements.plist` enables
 the app sandbox, `files.user-selected.read-write` and `files.bookmarks.app-scope`. The chosen output folder is
 persisted as a *security-scoped bookmark* and re-resolved on start-up. The fixed template folder is granted
