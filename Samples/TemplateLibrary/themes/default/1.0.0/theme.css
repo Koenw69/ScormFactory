@@ -1,0 +1,11 @@
+:root { --accent: #1f5fbf; --text: #1d2733; --background: #f5f7fa; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; color: var(--text); background: var(--background); line-height: 1.5; }
+.course-page { max-width: 42rem; margin: 2rem auto; padding: 1.5rem; background: #fff; }
+.course-title, .page-position { color: #5a6675; }
+.text-body, .introduction { white-space: pre-wrap; }
+.course-nav { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.5rem; }
+.nav-link, .nav-finish { padding: .6rem 1.2rem; border: 2px solid var(--accent); background: var(--accent); color: #fff; font: inherit; text-decoration: none; cursor: pointer; }
+.nav-link:focus-visible, .nav-finish:focus-visible { outline: 3px solid #ffb703; outline-offset: 2px; }
+.completion-status { padding: .75rem; border-left: 4px solid var(--accent); }
+@media (max-width: 600px) { .course-page { margin: 0; } .course-nav > * { flex: 1 1 100%; text-align: center; } }

@@ -1,0 +1,3 @@
+<h1>{{ content.title }}</h1>
+{{ if content.introduction }}<p class="introduction">{{ content.introduction }}</p>{{ end }}
+<div class="text-body">{{ content.body }}</div>

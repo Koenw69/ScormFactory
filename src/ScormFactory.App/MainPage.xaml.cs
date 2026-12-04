@@ -612,7 +612,10 @@ public partial class MainPage : ContentPage
         }
         var currentTemplateId = _workspace.CurrentProject?.Course.Pages
             .FirstOrDefault(item => item.Id == pageId)?.TemplateId;
-        if (_workspace.SelectedPageId != pageId || currentTemplateId != page.TemplateId) return;
+        var currentVersion = _workspace.CurrentProject?.Course.Pages
+            .FirstOrDefault(item => item.Id == pageId)?.TemplateVersion;
+        if (_workspace.SelectedPageId != pageId || currentTemplateId != page.TemplateId ||
+            currentVersion != page.TemplateVersion) return;
         TemplateInfoAvailabilityLabel.Text = info.IsAvailable ? "HTML template file: Available" : "HTML template file: Unavailable";
         TemplateInfoPathLabel.Text = info.FilePath ?? info.Error ?? "Template path unavailable.";
         TemplateRequiredFieldsLabel.Text = info.IsAvailable && info.RequiredContentFields.Count > 0
@@ -630,13 +633,48 @@ public partial class MainPage : ContentPage
             var diagnostics = librarySnapshot.Errors
                 .Concat(librarySnapshot.Packages.SelectMany(package => package.Errors)).ToArray();
             TemplateCatalogListLabel.Text += Environment.NewLine +
-                $"Library discovery (not yet catalogue-eligible): {(registered.Length == 0 ? "none" : string.Join(", ", registered))}";
+                $"Discovered library templates (eligibility checked separately): {(registered.Length == 0 ? "none" : string.Join(", ", registered))}";
             if (diagnostics.Length > 0)
                 TemplateCatalogListLabel.Text += Environment.NewLine + string.Join(Environment.NewLine, diagnostics);
         }
         if (libraryError is not null)
             TemplateCatalogListLabel.Text += Environment.NewLine + libraryError;
         TemplateInfoStatusLabel.Text = info.Error ?? "Template information is based on the configured HTML file.";
+        if (page.TemplateVersion is not null)
+        {
+            var package = librarySnapshot?.Packages.FirstOrDefault(item =>
+                item.Identity.Kind == "template" &&
+                item.Identity.Id.Equals(page.TemplateId, StringComparison.OrdinalIgnoreCase) &&
+                item.Identity.Version == page.TemplateVersion);
+            TemplateInfoIdLabel.Text = $"Template ID: {page.TemplateId}@{page.TemplateVersion}";
+            var available = librarySnapshot?.ScanSucceeded == true && package is { Enabled: true, MetadataValid: true };
+            TemplateInfoAvailabilityLabel.Text = available ? "Library package: Available" : "Library package: Unavailable";
+            TemplateInfoPathLabel.Text = package?.Directory ?? libraryError ?? "Versioned template was not found.";
+            TemplateRequiredFieldsLabel.Text = "Unavailable until the package schema is read.";
+            TemplateInfoStatusLabel.Text = available ? package!.Description :
+                package is null ? "Versioned template was not found or the library is unavailable." :
+                package.Enabled ? string.Join(" ", package.Errors) : "The template is disabled.";
+            if (available)
+            {
+                try
+                {
+                    using var schema = System.Text.Json.JsonDocument.Parse(package!.FileContents[package.Files["schema"][0]].ToArray());
+                    if (schema.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                        schema.RootElement.TryGetProperty("required", out var required) &&
+                        required.ValueKind == System.Text.Json.JsonValueKind.Array)
+                        TemplateRequiredFieldsLabel.Text = string.Join(", ", required.EnumerateArray()
+                            .Where(value => value.ValueKind == System.Text.Json.JsonValueKind.String)
+                            .Select(value => value.GetString()));
+                    else
+                        TemplateRequiredFieldsLabel.Text = "No required fields declared.";
+                }
+                catch (System.Text.Json.JsonException ex)
+                {
+                    TemplateInfoAvailabilityLabel.Text = "Library package: Invalid schema";
+                    TemplateInfoStatusLabel.Text = $"Cannot read template schema: {ex.Message}";
+                }
+            }
+        }
     }
 
     private void RefreshProjectSettings()

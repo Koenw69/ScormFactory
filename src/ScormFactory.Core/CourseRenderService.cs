@@ -4,6 +4,9 @@ namespace ScormFactory.Core;
 
 public sealed record RenderedCoursePage(string PageId, string TemplateId, string FileName, string Html);
 
+public sealed record RenderedPackageVersion(string Id, string Version, string Fingerprint);
+public sealed record RenderedLibraryVersion(string SnapshotFingerprint, IReadOnlyDictionary<string, RenderedPackageVersion> Packages);
+
 public sealed record CourseRenderResult(
     CourseDefinition? Course,
     IReadOnlyList<RenderedCoursePage> Pages,
@@ -12,6 +15,7 @@ public sealed record CourseRenderResult(
     IReadOnlyList<string> Errors)
 {
     public bool Success => Course is not null && Errors.Count == 0;
+    public RenderedLibraryVersion? LibraryVersion { get; init; }
 }
 
 /// <summary>Renders a complete course using the same template contract as course export.</summary>
@@ -56,9 +60,13 @@ public sealed class CourseRenderService
 
         var templates = new Dictionary<string, string>(StringComparer.Ordinal);
         var assets = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        VersionedTemplateRenderer? versioned = null;
         try
         {
-            foreach (var id in course.Pages.Select(page => page.TemplateId).Distinct(StringComparer.Ordinal))
+            if (course.Pages.Any(page => page.TemplateVersion is not null))
+                versioned = await VersionedTemplateRenderer.LoadAsync(templateFolder, cancellationToken).ConfigureAwait(false);
+            foreach (var id in course.Pages.Where(page => page.TemplateVersion is null)
+                         .Select(page => page.TemplateId).Distinct(StringComparer.Ordinal))
             {
                 var path = Path.Combine(templateFolder, id + ".html");
                 if (!File.Exists(path))
@@ -67,7 +75,8 @@ public sealed class CourseRenderService
                     templates[id] = await File.ReadAllTextAsync(path, Utf8, cancellationToken).ConfigureAwait(false);
             }
 
-            foreach (var asset in CourseGenerator.SharedAssets)
+            foreach (var asset in course.Pages.Any(page => page.TemplateVersion is null)
+                         ? CourseGenerator.SharedAssets : Array.Empty<string>())
             {
                 var path = Path.Combine(templateFolder, CourseGenerator.AssetsFolderName, asset);
                 if (!File.Exists(path))
@@ -77,7 +86,7 @@ public sealed class CourseRenderService
             }
 
             var assetsFolder = Path.Combine(templateFolder, CourseGenerator.AssetsFolderName);
-            if (Directory.Exists(assetsFolder))
+            if (course.Pages.Any(page => page.TemplateVersion is null) && Directory.Exists(assetsFolder))
             {
                 var assetNames = new HashSet<string>(assets.Keys, StringComparer.OrdinalIgnoreCase);
                 foreach (var path in Directory.EnumerateFiles(assetsFolder).OrderBy(path => path, StringComparer.Ordinal))
@@ -101,6 +110,10 @@ public sealed class CourseRenderService
             return Failure(course, warnings,
                 new[] { $"Cannot read the template folder (check permissions): {ex.Message}" });
         }
+        catch (CourseValidationException ex)
+        {
+            return Failure(course, warnings, ex.Errors);
+        }
         if (errors.Count > 0)
             return Failure(course, warnings, errors);
 
@@ -118,19 +131,45 @@ public sealed class CourseRenderService
                     ["pagePosition"] = $"Page {i + 1} of {course.Pages.Count}",
                     [TemplateRenderer.TrustedHtmlSystemKey] = NavigationBuilder.Build(fileNames, i)
                 };
-                var rendered = TemplateRenderer.Render(
-                    templates[page.TemplateId], page.TemplateId, page.Id, page.Content, system);
+                var rendered = page.TemplateVersion is null
+                    ? TemplateRenderer.Render(templates[page.TemplateId], page.TemplateId, page.Id, page.Content, system)
+                    : versioned!.Render(page, system);
                 pages.Add(new RenderedCoursePage(page.Id, page.TemplateId, fileNames[i], rendered.Html));
                 foreach (var key in page.Content.Keys.Where(key => !rendered.UsedContentKeys.Contains(key)))
                     warnings.Add($"Page '{page.Id}': content field '{key}' is not used by template '{page.TemplateId}'.");
+            }
+            if (versioned is not null)
+            {
+                foreach (var (name, bytes) in versioned.Assets)
+                {
+                    var existingName = assets.Keys.FirstOrDefault(key => key.Equals(name, StringComparison.OrdinalIgnoreCase));
+                    if (existingName is not null &&
+                        (existingName != name || !assets[existingName].SequenceEqual(bytes)))
+                        throw new CourseValidationException(new[] { $"Asset '{name}' collides with an existing asset." });
+                    if (existingName is null) assets.Add(name, bytes);
+                }
+                var names = fileNames.Concat(assets.Keys).ToArray();
+                if (names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length ||
+                    names.Contains("course-metadata.json", StringComparer.OrdinalIgnoreCase))
+                    throw new CourseValidationException(new[] { "Generated page or asset filenames collide." });
+                foreach (var page in pages.Where(page => course.Pages.Any(source =>
+                             source.Id == page.PageId && source.TemplateVersion is not null)))
+                    VersionedTemplateRenderer.ValidateOutput(page.Html, names, page.PageId, versioned.RequiredResources);
             }
         }
         catch (CourseValidationException ex)
         {
             return Failure(course, warnings, ex.Errors);
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
+        {
+            return Failure(course, warnings, new[] { $"Versioned template rendering failed: {ex.Message}" });
+        }
 
-        return new CourseRenderResult(course, pages, assets, warnings, Array.Empty<string>());
+        return new CourseRenderResult(course, pages, assets, warnings, Array.Empty<string>())
+        {
+            LibraryVersion = versioned?.LibraryVersion
+        };
     }
 
     private static CourseRenderResult Fail(string message) =>

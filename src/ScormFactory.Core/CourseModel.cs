@@ -1,6 +1,12 @@
+using System.Text.Json;
+
 namespace ScormFactory.Core;
 
-public sealed record CoursePage(string Id, string TemplateId, IReadOnlyDictionary<string, string> Content);
+public sealed record CoursePage(string Id, string TemplateId, IReadOnlyDictionary<string, string> Content)
+{
+    public string? TemplateVersion { get; init; }
+    public JsonElement StructuredContent { get; init; }
+}
 
 public sealed record CourseDefinition(
     string SchemaVersion,

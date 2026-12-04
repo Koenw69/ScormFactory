@@ -59,19 +59,29 @@ public sealed class CourseGenerator
         var course = renderedCourse.Course!;
         var warnings = renderedCourse.Warnings.ToList();
 
-        var metadata = JsonSerializer.Serialize(new
+        var metadataValues = new Dictionary<string, object>
         {
-            schemaVersion = course.SchemaVersion,
-            course = new { title = course.Title, identifier = course.Identifier, language = course.Language },
-            generatedAtUtc = DateTime.UtcNow.ToString("O"),
-            pages = course.Pages.Select((p, i) => new
+            ["schemaVersion"] = course.SchemaVersion,
+            ["course"] = new { title = course.Title, identifier = course.Identifier, language = course.Language },
+            ["generatedAtUtc"] = DateTime.UtcNow.ToString("O"),
+            ["pages"] = course.Pages.Select((p, i) =>
             {
-                position = i + 1,
-                id = p.Id,
-                templateId = p.TemplateId,
-                file = renderedCourse.Pages[i].FileName
+                var values = new Dictionary<string, object>
+                {
+                    ["position"] = i + 1, ["id"] = p.Id, ["templateId"] = p.TemplateId,
+                    ["file"] = renderedCourse.Pages[i].FileName
+                };
+                if (p.TemplateVersion is not null) values["templateVersion"] = p.TemplateVersion;
+                return values;
             }).ToArray()
-        }, new JsonSerializerOptions { WriteIndented = true });
+        };
+        if (renderedCourse.LibraryVersion is not null)
+            metadataValues["library"] = renderedCourse.LibraryVersion;
+        var metadata = JsonSerializer.Serialize(metadataValues, new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        });
 
         // Write into a brand-new version folder; clean up only that folder on failure.
         string? versionFolder = null;
