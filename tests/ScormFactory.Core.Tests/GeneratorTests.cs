@@ -82,6 +82,42 @@ public sealed class GeneratorTests : IDisposable
     }
 
     [Fact]
+    public async Task ProjectValidationReportsReadinessWithoutGeneratingCourseFiles()
+    {
+        var json = SampleJson();
+        var projectPath = Path.Combine(_root, "course.json");
+        await File.WriteAllTextAsync(projectPath, json);
+        var project = new OpenProject(
+            projectPath, CourseParser.Parse(json), json, _output)
+        {
+            OriginalJson = json
+        };
+        var validator = new ProjectValidator();
+
+        var valid = await validator.ValidateAsync(project, _templates);
+        var missingOutput = await validator.ValidateAsync(project with { OutputFolder = null }, _templates);
+        var unavailableOutput = await validator.ValidateAsync(
+            project with { OutputFolder = Path.Combine(_root, "missing-output") }, _templates);
+        var unsafeOutput = await validator.ValidateAsync(project with { OutputFolder = _templates }, _templates);
+        var missingTemplates = await validator.ValidateAsync(project, Path.Combine(_root, "missing-templates"));
+        var invalidJson = await validator.ValidateAsync(project with { Json = "{ invalid" }, _templates);
+        var missingTemplateJson = json.Replace("\"text-page\"", "\"missing-template\"", StringComparison.Ordinal);
+        var missingTemplate = await validator.ValidateAsync(project with { Json = missingTemplateJson }, _templates);
+
+        Assert.True(valid.IsValid, string.Join("; ", valid.Errors));
+        Assert.Equal(project.Course.Pages.Count, valid.PageStatuses.Count);
+        Assert.All(valid.PageStatuses.Values, status => Assert.StartsWith("Valid", status));
+        Assert.Contains("An output folder is not selected.", missingOutput.Errors);
+        Assert.Contains(unavailableOutput.Errors, error => error.Contains("Output folder is unavailable", StringComparison.Ordinal));
+        Assert.Contains("The output folder must not be the template folder or inside it.", unsafeOutput.Errors);
+        Assert.Contains(missingTemplates.Errors, error => error.Contains("template folder", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(invalidJson.Errors, error => error.Contains("Invalid JSON", StringComparison.Ordinal));
+        Assert.Contains("Invalid", missingTemplate.PageStatuses.Values);
+        Assert.Equal(json, await File.ReadAllTextAsync(projectPath));
+        Assert.Empty(Directory.GetFileSystemEntries(_output));
+    }
+
+    [Fact]
     public async Task GeneratesTwoSeparatePagesWithLinks()
     {
         var r = await Gen(SampleJson());

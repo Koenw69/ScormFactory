@@ -13,6 +13,7 @@ public partial class MainPage : ContentPage
     private readonly ProjectStore _projects;
     private readonly ProjectAccess _projectAccess;
     private readonly CourseRenderService _courseRenderer = new();
+    private readonly ProjectValidator _projectValidator = new();
     private readonly TemplateCatalog _templateCatalog = new();
     private readonly SemaphoreSlim _previewWriteGate = new(1, 1);
     private readonly List<string> _retiredPreviewDirectories = new();
@@ -30,11 +31,14 @@ public partial class MainPage : ContentPage
     private double _sidebarWidth = 260;
     private double _leftPaneHeight = 280;
     private double _workspaceColumnWidth;
+    private string _workspaceMode = "Split";
+    private string _validationStatus = "Not checked";
     private bool _projectExpanded = true;
     private bool _courseExpanded = true;
     private bool _updatingPageList;
     private bool _navigationReady;
     private bool _loadingEditor;
+    private bool _preferencesReady;
 
     public MainPage(
         CourseGenerator generator, IFolderAccess folders, IFileOpener opener,
@@ -61,9 +65,20 @@ public partial class MainPage : ContentPage
 
     private async Task InitializeAsync()
     {
-        var template = await _templates.GetAsync();
-        _templateFolder = template.Folder;
-        TemplateFolderLabel.Text = template.Folder is null ? "Template folder: not configured" : $"Template folder: {template.Folder}";
+        try
+        {
+            var template = await _templates.GetAsync();
+            _templateFolder = template.Folder;
+            TemplateFolderLabel.Text = template.Folder is null
+                ? "Template folder: not configured"
+                : $"Template folder: {template.Folder}";
+            if (template.Error is not null) SetStatus(template.Error, isError: true);
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not load template-folder settings: {ex.Message}", isError: true);
+        }
+
         try
         {
             _previewRoot = Path.Combine(FileSystem.CacheDirectory, "scormfactory-preview");
@@ -76,13 +91,14 @@ public partial class MainPage : ContentPage
         try
         {
             await _projectAccess.InitializeAsync();
+            ApplyWorkspacePreferences(_projectAccess.Settings.Workspace);
             await RefreshRecentProjectsAsync();
         }
         catch (Exception ex)
         {
             SetStatus($"Could not load application settings: {ex.Message}", isError: true);
         }
-        if (template.Error is not null) SetStatus(template.Error, isError: true);
+        _preferencesReady = true;
         RefreshCurrentInspectorView();
         UpdateCommandState();
     }
@@ -133,6 +149,7 @@ public partial class MainPage : ContentPage
             catch (Exception ex) { outputWarning = $"Project opened, but its output folder is unavailable: {ex.Message}"; }
         }
         _workspace.SetProject(project);
+        InvalidateValidation();
         _latestFolder = _latestIndex = null;
         ClearPreview();
         _projectExpanded = _courseExpanded = true;
@@ -157,6 +174,7 @@ public partial class MainPage : ContentPage
     {
         if (!await ConfirmUnsavedChangesAsync()) return;
         _workspace.SetProject(null);
+        InvalidateValidation();
         _latestFolder = _latestIndex = null;
         ClearPreview();
         RefreshNavigation(resetSearch: true);
@@ -239,6 +257,7 @@ public partial class MainPage : ContentPage
             ProjectStore.ValidateOutputFolder(picked);
             await _projectAccess.RememberAccessAsync(picked);
             _workspace.UpdateProject(await _projects.SetOutputFolderAsync(project, picked));
+            InvalidateValidation();
             OutputFolderLabel.Text = $"Output folder: {_workspace.CurrentProject!.OutputFolder}";
             RefreshNavigation();
             RefreshCurrentInspectorView();
@@ -270,6 +289,7 @@ public partial class MainPage : ContentPage
         {
             var savedProject = await _projects.SaveAsync(project);
             _workspace.MarkSaved(savedProject);
+            InvalidateValidation();
             RefreshNavigation();
             if (_projectAccess.Available &&
                 ApplicationSettingsStore.UpdateRecentProjectName(_projectAccess.Settings, savedProject))
@@ -292,6 +312,66 @@ public partial class MainPage : ContentPage
         {
             SetStatus($"Could not save project: {ex.Message}", isError: true);
             return false;
+        }
+        finally { SetBusy(false); }
+    }
+
+    private async void OnValidateProject(object? sender, EventArgs e)
+    {
+        var project = _workspace.CurrentProject;
+        if (project is null)
+        {
+            SetStatus("Open a project before validating.", isError: true);
+            return;
+        }
+        if (_workspace.IsBusy) return;
+
+        SetBusy(true);
+        try
+        {
+            var result = await _projectValidator.ValidateAsync(project, _templateFolder);
+            var errors = result.Errors.ToList();
+            var warnings = result.Warnings.ToList();
+            var pageStatuses = result.PageStatuses.ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal);
+            foreach (var document in _workspace.Documents.Where(item => item.ValidationError is not null))
+            {
+                errors.Add($"Page '{document.PageId}' has invalid editor JSON: {document.ValidationError}");
+                pageStatuses[document.PageId] = "Invalid JSON";
+            }
+            _workspace.Structure?.SetPageValidationStatuses(pageStatuses);
+            RenderPageList();
+
+            if (!File.Exists(project.FilePath))
+            {
+                errors.Add($"Project file is missing: {project.FilePath}");
+            }
+            else
+            {
+                try
+                {
+                    var diskContents = await File.ReadAllTextAsync(project.FilePath);
+                    if (!string.Equals(diskContents, project.OriginalJson, StringComparison.Ordinal))
+                        warnings.Add("The project file changed outside the editor; reopen it before saving.");
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    errors.Add($"Project file cannot be checked: {ex.Message}");
+                }
+            }
+
+            _validationStatus = errors.Count > 0
+                ? "Invalid"
+                : warnings.Count > 0 ? "Valid with warnings" : "Valid";
+            var lines = new List<string> { $"Project validation: {_validationStatus}" };
+            lines.AddRange(errors.Select(error => "Error: " + error));
+            lines.AddRange(warnings.Select(warning => "Warning: " + warning));
+            lines.Add("Media: not checked; the project schema does not define media paths.");
+            SetStatus(string.Join(Environment.NewLine, lines), isError: errors.Count > 0);
+        }
+        catch (Exception ex)
+        {
+            _validationStatus = "Failed";
+            SetStatus($"Project validation failed: {ex.Message}", isError: true);
         }
         finally { SetBusy(false); }
     }
@@ -326,6 +406,7 @@ public partial class MainPage : ContentPage
             await _projectAccess.RememberAccessAsync(path);
             var savedProject = await _projects.OpenAsync(path);
             _workspace.RebindSavedProject(savedProject);
+            InvalidateValidation();
             WorkspaceTitleLabel.Text = $"Workspace — {savedProject.Name}";
             ProjectSummaryLabel.Text = $"{savedProject.Name}{Environment.NewLine}{savedProject.FilePath}";
             OutputFolderLabel.Text = $"Output folder: {savedProject.OutputFolder ?? "(not selected)"}";
@@ -351,7 +432,8 @@ public partial class MainPage : ContentPage
     {
         if (!_workspace.HasUnsavedChanges) return true;
         var choice = await DisplayActionSheet(
-            "This project has unsaved page or project settings changes. Save before continuing?",
+            "This project has unsaved page or project settings changes. Save before continuing? " +
+            "Choose Cancel to return to editing.",
             "Cancel", null, "Save", "Discard");
         if (choice == "Save") return await SaveProjectAsync();
         return choice == "Discard";
@@ -381,6 +463,37 @@ public partial class MainPage : ContentPage
             ? "No project open"
             : $"{project.Name}{Environment.NewLine}{project.FilePath}";
         OutputFolderLabel.Text = $"Output folder: {project?.OutputFolder ?? "(not selected)"}";
+    }
+
+    private void InvalidateValidation()
+    {
+        _validationStatus = "Not checked";
+        _workspace.Structure?.ResetPageValidationStatuses();
+    }
+
+    private void ApplyWorkspacePreferences(WorkspacePreferences preferences)
+    {
+        _workspaceMode = preferences.LayoutMode;
+        _sidebarWidth = preferences.SidebarWidth;
+        _leftPaneHeight = preferences.ExplorerHeight;
+        _workspaceColumnWidth = preferences.EditorColumnWidth ?? 0;
+        WorkspaceGrid.ColumnDefinitions[1].Width = new GridLength(_sidebarWidth);
+        LeftPanelGrid.RowDefinitions[0].Height = new GridLength(_leftPaneHeight);
+        if (_workspaceColumnWidth > 0 && MainContentGrid.Width > 0)
+            _workspaceColumnWidth = Math.Clamp(_workspaceColumnWidth, 220, Math.Max(220, MainContentGrid.Width - 266));
+        SetWorkspaceMode(_workspaceMode);
+    }
+
+    private async Task SaveWorkspacePreferencesAsync()
+    {
+        if (!_preferencesReady || !_projectAccess.Available) return;
+        var preferences = _projectAccess.Settings.Workspace;
+        preferences.LayoutMode = _workspaceMode;
+        preferences.SidebarWidth = _sidebarWidth;
+        preferences.ExplorerHeight = _leftPaneHeight;
+        preferences.EditorColumnWidth = _workspaceColumnWidth > 0 ? _workspaceColumnWidth : null;
+        try { await _projectAccess.SaveAsync(); }
+        catch (Exception ex) { SetStatus($"Workspace changed, but preferences could not be saved: {ex.Message}", isError: true); }
     }
 
     private void OnInspectorViewChanged(object? sender, EventArgs e)
@@ -509,6 +622,7 @@ public partial class MainPage : ContentPage
                 _projects, pageId, PageTemplateIdEntry.Text ?? "", content);
             if (!valid)
                 throw new CourseValidationException(new[] { $"Page '{pageId}' settings are not valid." });
+            InvalidateValidation();
             RefreshNavigation();
             RefreshCurrentInspectorView();
             HandlePreviewEdit(true);
@@ -531,6 +645,7 @@ public partial class MainPage : ContentPage
                 CourseTitleSettingEntry.Text ?? "",
                 CourseIdentifierSettingEntry.Text ?? "",
                 CourseLanguageSettingEntry.Text ?? "");
+            InvalidateValidation();
             RefreshNavigation();
             RefreshCurrentInspectorView();
             QueuePreviewRefresh();
@@ -699,12 +814,13 @@ public partial class MainPage : ContentPage
         if (document.IsDirty || document.ValidationError is not null)
         {
             var choice = await DisplayActionSheet(
-                $"Save changes to {document.PageId} before closing?",
+                $"Save changes to {document.PageId} before closing? Choose Cancel to return to editing.",
                 "Cancel", null, "Save", "Discard");
             if (choice == "Cancel" || choice is null) return;
             if (choice == "Save" && !await SaveProjectAsync()) return;
         }
         _workspace.CloseDocument(document.PageId);
+        InvalidateValidation();
         RefreshNavigation();
         RefreshCurrentInspectorView();
         QueuePreviewRefresh();
@@ -716,6 +832,7 @@ public partial class MainPage : ContentPage
         if (_loadingEditor || document is null) return;
         document.RecordEdit(e.OldTextValue ?? string.Empty, e.NewTextValue ?? string.Empty);
         var isValid = _workspace.UpdateDocument(_projects, document, e.NewTextValue ?? string.Empty);
+        InvalidateValidation();
         RenderProjectTree();
         RenderPageList();
         RenderDocumentTabs();
@@ -772,6 +889,7 @@ public partial class MainPage : ContentPage
         try { PageJsonEditor.Text = text; }
         finally { _loadingEditor = false; }
         var isValid = _workspace.UpdateDocument(_projects, document, text);
+        InvalidateValidation();
         RenderProjectTree();
         RenderPageList();
         RenderDocumentTabs();
@@ -830,6 +948,7 @@ public partial class MainPage : ContentPage
         }
         finally { _loadingEditor = false; }
         var isValid = _workspace.UpdateDocument(_projects, document, updated);
+        InvalidateValidation();
         RenderProjectTree();
         RenderPageList();
         RenderDocumentTabs();
@@ -919,14 +1038,16 @@ public partial class MainPage : ContentPage
 
     private void SetWorkspaceMode(string mode)
     {
+        _workspaceMode = mode;
         var showEditor = mode != "Preview";
         var showPreview = mode != "JSON";
         var split = showEditor && showPreview;
         EditorPane.IsVisible = showEditor;
         PreviewPane.IsVisible = showPreview;
         WorkspaceSplitter.IsVisible = split;
-        EditorPreviewGrid.ColumnDefinitions[0].Width = showEditor
-            ? GridLength.Star : new GridLength(0);
+        EditorPreviewGrid.ColumnDefinitions[0].Width = !showEditor
+            ? new GridLength(0)
+            : split && _workspaceColumnWidth > 0 ? new GridLength(_workspaceColumnWidth) : GridLength.Star;
         EditorPreviewGrid.ColumnDefinitions[1].Width = split
             ? new GridLength(6) : new GridLength(0);
         EditorPreviewGrid.ColumnDefinitions[2].Width = showPreview
@@ -934,6 +1055,7 @@ public partial class MainPage : ContentPage
         JsonOnlyButton.BackgroundColor = mode == "JSON" ? Color.FromArgb("#D7E5FF") : Colors.White;
         SplitViewButton.BackgroundColor = mode == "Split" ? Color.FromArgb("#D7E5FF") : Colors.White;
         PreviewOnlyButton.BackgroundColor = mode == "Preview" ? Color.FromArgb("#D7E5FF") : Colors.White;
+        if (_preferencesReady) _ = SaveWorkspacePreferencesAsync();
     }
 
     private void OnViewportChanged(object? sender, EventArgs e)
@@ -1236,6 +1358,7 @@ public partial class MainPage : ContentPage
         var hasProject = _workspace.CurrentProject is not null;
         var hasDocument = _workspace.ActiveDocument is not null;
         var hasSelectedPage = _workspace.SelectedPageId is not null;
+        var project = _workspace.CurrentProject;
         var canOpenPreview = _previewPagePath is not null &&
                              _previewRenderedPageId == _workspace.SelectedPageId;
         var canEdit = hasDocument && !_workspace.IsBusy;
@@ -1248,6 +1371,7 @@ public partial class MainPage : ContentPage
         CloseProjectButton.IsEnabled = CloseProjectMenuItem.IsEnabled = hasProject && !_workspace.IsBusy;
         SaveButton.IsEnabled = SaveMenuItem.IsEnabled = hasProject && _workspace.HasUnsavedChanges && !_workspace.IsBusy;
         SaveAsButton.IsEnabled = SaveAsMenuItem.IsEnabled = hasProject && !_workspace.IsBusy;
+        ValidateButton.IsEnabled = ValidateProjectMenuItem.IsEnabled = hasProject && !_workspace.IsBusy;
         ApplyPageSettingsButton.IsEnabled = hasProject && hasSelectedPage &&
                                             _workspace.ActiveDocument?.ValidationError is null && !_workspace.IsBusy;
         ApplyProjectSettingsButton.IsEnabled = hasProject && !_workspace.IsBusy;
@@ -1257,12 +1381,17 @@ public partial class MainPage : ContentPage
         RedoButton.IsEnabled = RedoMenuItem.IsEnabled = canEdit && _workspace.ActiveDocument!.CanRedo;
         CutMenuItem.IsEnabled = CopyMenuItem.IsEnabled = canEdit;
         PasteMenuItem.IsEnabled = FindMenuItem.IsEnabled = canEdit;
-        ProjectStatusLabel.Text = !hasProject ? "No project open"
-            : _workspace.Documents.Any(document => document.ValidationError is not null)
-                ? $"{_workspace.CurrentProject!.Name} — Invalid page JSON"
-                : _workspace.HasUnsavedChanges
-                    ? $"{_workspace.CurrentProject!.Name} — Unsaved changes"
-                    : _workspace.CurrentProject!.Name;
+        var invalidDocument = _workspace.Documents.FirstOrDefault(document => document.ValidationError is not null);
+        ProjectStatusLabel.Text = project is null
+            ? "Project: none"
+            : $"Project: {Path.GetFileName(project.FilePath)}";
+        OutputFolderStatusLabel.Text = $"Output: {project?.OutputFolder ?? "not selected"}";
+        SchemaVersionStatusLabel.Text = $"Schema: {project?.Course.SchemaVersion ?? "unavailable"}";
+        ValidationStatusLabel.Text = invalidDocument is null
+            ? $"Validation: {_validationStatus}"
+            : $"Validation: invalid edit ({invalidDocument.PageId})";
+        MediaStatusLabel.Text = hasProject ? "Media: unavailable (not in schema)" : "Media: unavailable";
+        UnsavedStatusLabel.Text = _workspace.HasUnsavedChanges ? "Unsaved" : "Saved";
         ExportButton.IsEnabled = GenerateMenuItem.IsEnabled = canGenerate;
         PreviewButton.IsEnabled = OpenPreviewButton.IsEnabled = canOpenPreview && !_workspace.IsBusy;
         PackageMenuItem.IsEnabled = !_workspace.IsBusy && _latestFolder is not null;
@@ -1280,6 +1409,7 @@ public partial class MainPage : ContentPage
         else if (e.StatusType == GestureStatus.Completed)
         {
             _sidebarWidth = WorkspaceGrid.ColumnDefinitions[1].Width.Value;
+            _ = SaveWorkspacePreferencesAsync();
         }
     }
 
@@ -1288,12 +1418,18 @@ public partial class MainPage : ContentPage
         if (e.StatusType == GestureStatus.Running)
         {
             var available = LeftPanelGrid.Height - 80;
-            var newHeight = Math.Clamp(_leftPaneHeight + e.TotalY, 140, Math.Max(140, available - 140));
+            var maxHeight = Math.Min(1000, Math.Max(140, available - 140));
+            var newHeight = Math.Clamp(_leftPaneHeight + e.TotalY, 140, maxHeight);
             LeftPanelGrid.RowDefinitions[0].Height = new GridLength(newHeight);
         }
         else if (e.StatusType == GestureStatus.Completed)
         {
-            _leftPaneHeight = LeftPanelGrid.RowDefinitions[0].Height.Value;
+            var height = LeftPanelGrid.RowDefinitions[0].Height;
+            if (height.IsAbsolute)
+            {
+                _leftPaneHeight = height.Value;
+                _ = SaveWorkspacePreferencesAsync();
+            }
         }
     }
 
@@ -1301,17 +1437,30 @@ public partial class MainPage : ContentPage
     {
         if (e.StatusType == GestureStatus.Started)
         {
-            _workspaceColumnWidth = Math.Max(240, (MainContentGrid.Width - 26) / 2);
+            var width = EditorPreviewGrid.ColumnDefinitions[0].Width;
+            _workspaceColumnWidth = width.IsAbsolute
+                ? width.Value
+                : Math.Max(240, (MainContentGrid.Width - 26) / 2);
         }
         else if (e.StatusType == GestureStatus.Running)
         {
             var available = MainContentGrid.Width - 46;
-            var newWidth = Math.Clamp(_workspaceColumnWidth + e.TotalX, 220, Math.Max(220, available - 220));
+            var maxWidth = Math.Min(5000, Math.Max(220, available - 220));
+            var newWidth = Math.Clamp(_workspaceColumnWidth + e.TotalX, 220, maxWidth);
             EditorPreviewGrid.ColumnDefinitions[0].Width = new GridLength(newWidth);
         }
         else if (e.StatusType == GestureStatus.Completed)
         {
-            _workspaceColumnWidth = EditorPreviewGrid.ColumnDefinitions[0].Width.Value;
+            var width = EditorPreviewGrid.ColumnDefinitions[0].Width;
+            if (width.IsAbsolute)
+            {
+                _workspaceColumnWidth = width.Value;
+                _ = SaveWorkspacePreferencesAsync();
+            }
+            else
+            {
+                _workspaceColumnWidth = 0;
+            }
         }
     }
 

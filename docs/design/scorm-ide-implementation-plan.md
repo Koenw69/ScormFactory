@@ -2,7 +2,7 @@
 
 ## Purpose and constraints
 
-This plan maps the IDE requirements to the current SCORM Factory implementation. It was approved before implementation. Phases 1–5 are implemented with the editor syntax-coloring limitation recorded below; later phases have not started.
+This plan maps the IDE requirements to the current SCORM Factory implementation. It was approved before implementation. Phases 1–6 are implemented with the editor syntax-coloring and native-window-close limitations recorded below; Phase 7 has not started.
 
 The work retains the existing .NET 11 and .NET MAUI targets, uses the project JSON file as the learning-content source of truth, keeps application preferences in local settings JSON, and introduces no database. Existing project files must remain readable and unknown JSON properties must survive edits and saves.
 
@@ -28,7 +28,7 @@ Reusable functionality:
 
 ## Current gaps and contract mismatches
 
-Phases 1–5 add the shell, menus, toolbar, activity bar, resizable panes, status bar, project-backed navigation, document tabs, safe page editing, embedded learner preview, and basic page/template/project settings. There is no project validation command or persistent workspace-layout preferences. New Project and Reports remain disabled.
+Phases 1–6 add the shell, menus, toolbar, activity bar, resizable panes, status bar, project-backed navigation, document tabs, safe page editing, embedded learner preview, basic page/template/project settings, a project validation command, and persistent layout/pane preferences. New Project and Reports remain disabled.
 
 The parsed project contract is narrower than the mockup:
 
@@ -226,6 +226,8 @@ When search hides the current selection, the Explorer and workspace retain it; c
 
 ### Phase 6 — Validation, error handling and persistent workspace preferences
 
+**Progress: Implemented and Core-tested. Validate Project reuses the shared renderer and checks output-folder readiness and external project-file changes without saving project JSON or generating a course. Layout and pane preferences use the existing atomic local settings file. MAUI desktop verification is blocked by missing workloads; native OS window-close interception remains unavailable.**
+
 **Work**
 
 - Add explicit JSON/project validation status and project-level Validate command. Reuse `CourseParser` and generation/render validation; report page-specific errors and warnings without discarding valid prior state.
@@ -236,12 +238,18 @@ When search hides the current selection, the Explorer and workspace retain it; c
 
 **Acceptance criteria**
 
-- Invalid JSON, invalid project structure, render failures, missing/unavailable files and save failures produce meaningful errors while the shell remains usable.
-- The last valid model and last successful preview remain available after invalid edits/render failures.
-- Validate updates page and project statuses without writing project data or generating output.
-- Closing/exiting with unsaved changes offers a way to cancel and return to editing.
-- Layout preferences persist across restarts in application-local settings JSON; existing recent projects and bookmarks still load and save.
-- Status values are derived from actual state; unavailable schema/runtime information is shown as unavailable rather than guessed.
+- [x] Invalid editor JSON, parser/render failures, unavailable template/output/project files, external project-file changes, and save failures produce actionable status details.
+- [x] Invalid editor buffers are reported separately; the last valid model and successful preview remain available after invalid edits or render failures.
+- [x] Validate Project updates per-page and project status, reports page/template errors and warnings, and checks the output folder without saving project JSON or generating a course.
+- [x] Closing dirty documents/projects and using File > Exit offers Save, Discard or Cancel; Cancel returns to editing.
+- [ ] Native OS window-close interception remains unavailable; use File > Exit to receive the unsaved-changes prompt.
+- [x] Layout mode and supported pane sizes persist in local application settings. Legacy settings without preferences load defaults; recent projects and bookmarks remain persisted.
+- [x] Status bar values come from current state: project filename, output path, schema version, validation state and unsaved state. Media is explicitly unavailable because the schema has no media paths; no runtime version is guessed.
+- [ ] Windows and Mac Catalyst build and manual workflow verification remain outstanding because the current Linux host lacks MAUI workloads.
+
+**Validation:** All 52 Core tests pass, including per-page validation status, project validation without generated output, unavailable folders, existing settings/bookmarks, preference defaults for legacy settings, and invalid preference rejection. XAML parses, all 96 named controls are unique, and all 38 handlers resolve. `git diff --check` passes. MAUI build remains blocked by `NETSDK1147` (`maui-tizen` and `wasm-tools` are unavailable).
+
+**Limitations:** Output-folder write access is tested with a temporary access probe that is removed immediately. Media checks cannot be performed without media paths in the current schema. Preferences cover layout mode and supported pane sizes, not native window dimensions. The OS titlebar close is not intercepted on the supported desktop targets.
 
 **Dependencies:** Phases 1, 3–5; persistence changes require the Phase 0 preference contract.
 

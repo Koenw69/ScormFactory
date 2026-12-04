@@ -2,9 +2,9 @@ using ScormFactory.Core;
 
 namespace ScormFactory.App;
 
-public sealed record ProjectPage(int Number, string Id, string Title, string TemplateId)
+public sealed record ProjectPage(
+    int Number, string Id, string Title, string TemplateId, string ValidationStatus = "Not checked")
 {
-    public string ValidationStatus => "Not checked";
     public string MediaStatus => "Unavailable";
 }
 
@@ -13,7 +13,7 @@ public sealed class ProjectStructure
     public string ProjectName { get; }
     public string CourseTitle { get; }
     public string? OutputFolder { get; }
-    public IReadOnlyList<ProjectPage> Pages { get; }
+    public IReadOnlyList<ProjectPage> Pages { get; private set; }
 
     public ProjectStructure(OpenProject project)
     {
@@ -38,4 +38,15 @@ public sealed class ProjectStructure
             page.Number.ToString(System.Globalization.CultureInfo.InvariantCulture).Contains(term, StringComparison.OrdinalIgnoreCase))
             .ToArray();
     }
+
+    public void SetPageValidationStatuses(IReadOnlyDictionary<string, string> statuses)
+    {
+        Pages = Pages.Select(page => page with
+        {
+            ValidationStatus = statuses.TryGetValue(page.Id, out var status) ? status : "Not checked"
+        }).ToArray();
+    }
+
+    public void ResetPageValidationStatuses() =>
+        SetPageValidationStatuses(new Dictionary<string, string>(StringComparer.Ordinal));
 }

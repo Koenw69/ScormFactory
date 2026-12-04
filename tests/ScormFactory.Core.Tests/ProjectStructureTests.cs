@@ -36,6 +36,23 @@ public sealed class ProjectStructureTests
         });
     }
 
+    [Fact]
+    public void ValidationStatusesCanBeUpdatedAndResetPerPage()
+    {
+        var structure = new ProjectStructure(Project());
+        structure.SetPageValidationStatuses(new Dictionary<string, string>
+        {
+            ["first"] = "Valid",
+            ["second"] = "Invalid"
+        });
+
+        Assert.Equal(new[] { "Valid", "Invalid", "Not checked" },
+            structure.Pages.Select(page => page.ValidationStatus));
+
+        structure.ResetPageValidationStatuses();
+        Assert.All(structure.Pages, page => Assert.Equal("Not checked", page.ValidationStatus));
+    }
+
     [Theory]
     [InlineData(" TEXT-PAGE ", "first,third")]
     [InlineData("SECOND", "second")]

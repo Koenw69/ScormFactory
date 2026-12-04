@@ -8,6 +8,15 @@ public sealed class ApplicationSettings
 {
     public List<RecentProject> RecentProjects { get; set; } = new();
     public Dictionary<string, string> Bookmarks { get; set; } = new();
+    public WorkspacePreferences Workspace { get; set; } = new();
+}
+
+public sealed class WorkspacePreferences
+{
+    public string LayoutMode { get; set; } = "Split";
+    public double SidebarWidth { get; set; } = 260;
+    public double ExplorerHeight { get; set; } = 280;
+    public double? EditorColumnWidth { get; set; }
 }
 
 public sealed class ApplicationSettingsStore
@@ -24,9 +33,16 @@ public sealed class ApplicationSettingsStore
         var json = await File.ReadAllTextAsync(_path);
         var settings = JsonSerializer.Deserialize<ApplicationSettings>(json)
             ?? throw new JsonException("Application settings must be an object.");
-        if (settings.RecentProjects is null || settings.Bookmarks is null ||
+        if (settings.RecentProjects is null || settings.Bookmarks is null || settings.Workspace is null ||
             settings.RecentProjects.Any(p => p is null || string.IsNullOrWhiteSpace(p.FilePath) || string.IsNullOrWhiteSpace(p.Name)))
             throw new JsonException("Application settings contain invalid entries.");
+        var workspace = settings.Workspace;
+        if (workspace.LayoutMode is not ("JSON" or "Split" or "Preview") ||
+            !double.IsFinite(workspace.SidebarWidth) || workspace.SidebarWidth is < 190 or > 440 ||
+            !double.IsFinite(workspace.ExplorerHeight) || workspace.ExplorerHeight is < 140 or > 1000 ||
+            workspace.EditorColumnWidth is { } editorWidth &&
+            (!double.IsFinite(editorWidth) || editorWidth is < 220 or > 5000))
+            throw new JsonException("Application settings contain invalid workspace preferences.");
         return settings;
     }
 

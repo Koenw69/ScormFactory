@@ -69,7 +69,7 @@ saved to that same file when changed, for example `"projectSettings": { "outputF
 Existing project JSON without this section remains supported.
 Generation still creates a new version folder beneath the selected project-specific output folder.
 
-## IDE workspace (Phases 1–5)
+## IDE workspace (Phases 1–6)
 
 The app now opens in an IDE-style shell with File, Edit, Project, View, Tools and Help menus, a quick-action
 toolbar, activity bar, resizable workspace panels and a status bar. Existing project open/recent-project,
@@ -81,22 +81,21 @@ Selecting a page in either view updates the other view and the workspace selecti
 selected page, the selection remains in the Explorer; clearing the search restores its list highlight.
 Selecting a hidden page in the Explorer clears the search so that both views show the selection.
 
-Page titles come from non-blank `content.title` when present; otherwise the page ID is shown. Validation
-is shown as **Not checked** and media as **Unavailable**: the project-open parser is not a page validation
-or media availability check. The current schema has no chapters, so none are invented.
+Page titles come from non-blank `content.title` when present; otherwise the page ID is shown. Page
+validation starts as **Not checked** and updates after using **Validate Project**. Media is **Unavailable**
+because the current schema defines no media paths. The current schema has no chapters, so none are invented.
 
 Selecting a page opens it in a document tab. Multiple pages can remain open independently. The JSON editor
 shows one page fragment at a time; valid edits update the in-memory project, while invalid edits leave the
 last valid page in place and prevent saving. Save checks that the project file has not changed externally
 and writes atomically. Page fragments retain unknown properties; edits cannot change the page ID. Save As
 uses the platform file saver and changes the active project only after the saved file can be reopened.
-Unsaved changes are indicated in tabs and the status bar; Close Project and File > Exit offer Save, Discard
-or Cancel.
+Unsaved changes are indicated in tabs and the status bar. Closing a dirty document or project, or choosing
+File > Exit, offers Save, Discard or Cancel.
 
 The editor uses the built-in MAUI text editor with a numbered gutter, search, copy/paste and bounded undo/
 redo. Syntax coloring is not available in this control and is deferred until a compatible editor can be
-validated for both supported desktop targets. The native window close button is not intercepted yet; use
-File > Exit to receive the unsaved-changes prompt.
+validated for both supported desktop targets. The native window close button is not intercepted yet.
 
 The embedded learner preview uses the same Core course renderer as export, with page navigation, explicit
 refresh, a short debounce after valid edits, desktop/tablet/mobile viewport widths, zoom, and an explicit
@@ -120,8 +119,22 @@ and extracts required `{{content.name}}` placeholders from that file. No descrip
 validation rules are fabricated when none are supplied. Settings absent from the current schema remain
 unavailable; unknown JSON properties are preserved.
 
-Project validation commands, full template management, Media, Components and Reports remain later-phase
-work. Their controls remain disabled or explicitly marked as planned.
+**Validate Project** checks the course against the shared renderer, updates per-page and project validation
+status, reports template errors and unused-content warnings, verifies the configured output folder, and
+warns if the project file changed externally. It does not save project JSON or generate a course.
+Output-folder write access is checked with a temporary probe file that is removed immediately. Invalid
+editor buffers are reported separately from the last valid project model; the previous successful preview
+remains available after render failures. Media is shown as unavailable because the current project schema
+defines no media paths.
+
+The status bar shows the project filename, output folder, schema version, validation state, media
+availability and saved/unsaved state. Layout mode and supported pane sizes persist in the existing local
+application settings JSON using its atomic writer; older settings files receive default preferences.
+Window dimensions and runtime version are not persisted or reported because the app has no reliable
+cross-platform preference contract for them.
+
+Full template management, Media, Components and Reports remain later-phase work. Their controls remain
+disabled or explicitly marked as planned.
 
 ## Running the two-page example
 
@@ -179,8 +192,8 @@ depends on that LMS.
 
 ## Implemented vs. verified
 
-- **Verified (Linux, .NET 11 SDK):** Core library and all 48 xUnit tests, including settings preservation, recent-project name updates, template catalog information, shared preview/export rendering, page-fragment save, conflict detection, workspace state and project navigation, pass using the Core test project command above.
+- **Verified (Linux, .NET 11 SDK):** Core library and all 52 xUnit tests, including per-page project validation, preference migration/persistence, settings preservation, template information, shared preview/export rendering, conflict detection and workspace state, pass using the Core test project command above.
 - **Phase 1 user check:** The user reported that the application opened without errors and looked good; the platform and other workflows were not specified.
-- **Phases 2–5 not yet built or run on desktop:** The Linux environment is missing MAUI workloads (`maui-tizen` and `wasm-tools`).
-  Windows and Mac Catalyst build and editor/save/preview/settings workflow smoke tests remain outstanding.
+- **Phases 2–6 not yet built or run on desktop:** The Linux environment is missing MAUI workloads (`maui-tizen` and `wasm-tools`).
+  Windows and Mac Catalyst build and editor/save/preview/settings/validation workflow smoke tests remain outstanding.
 - SCORM runtime lifecycle was exercised with a Node.js harness, but the package has not been validated in an LMS.

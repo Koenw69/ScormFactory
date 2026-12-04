@@ -8,6 +8,7 @@ namespace ScormFactory.App.Services;
 public sealed class ProjectAccess
 {
     private readonly ApplicationSettingsStore _store = new(Path.Combine(FileSystem.AppDataDirectory, "settings.json"));
+    private readonly SemaphoreSlim _saveGate = new(1, 1);
     public ApplicationSettings Settings { get; private set; } = new();
     public bool Available { get; private set; }
 
@@ -18,9 +19,14 @@ public sealed class ProjectAccess
         Available = true;
     }
 
-    public Task SaveAsync() => Available
-        ? _store.SaveAsync(Settings)
-        : throw new InvalidOperationException("Application settings could not be loaded; recent projects cannot be saved.");
+    public async Task SaveAsync()
+    {
+        if (!Available)
+            throw new InvalidOperationException("Application settings could not be loaded; settings cannot be saved.");
+        await _saveGate.WaitAsync();
+        try { await _store.SaveAsync(Settings); }
+        finally { _saveGate.Release(); }
+    }
 
     public async Task RememberAccessAsync(string path)
     {
