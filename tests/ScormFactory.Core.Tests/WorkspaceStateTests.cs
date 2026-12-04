@@ -54,4 +54,84 @@ public sealed class WorkspaceStateTests
         Assert.Empty(state.OpenDocuments);
         Assert.False(state.HasUnsavedChanges);
     }
+
+    [Fact]
+    public void PageDocumentsKeepIndependentValidEditsAndInvalidBuffers()
+    {
+        var json = """
+            {"schemaVersion":"1.0","course":{"title":"Course","identifier":"course","language":"en"},
+             "pages":[
+               {"id":"one","templateId":"text-page","content":{"body":"One"}},
+               {"id":"two","templateId":"text-page","content":{"body":"Two"}}
+             ]}
+            """;
+        var project = new OpenProject("course.json", CourseParser.Parse(json), json, null);
+        var projects = new ProjectStore();
+        var state = new WorkspaceState();
+        state.SetProject(project);
+
+        var first = state.OpenPage(projects, "one");
+        var second = state.OpenPage(projects, "two");
+        Assert.Same(first, state.OpenPage(projects, "one"));
+        state.SelectDocument("two");
+        Assert.Equal("two", state.SelectedPageId);
+        Assert.Equal(2, state.OpenDocuments.Count);
+
+        Assert.True(state.UpdateDocument(projects, first, """
+            {"id":"one","templateId":"text-page","content":{"body":"One changed"}}
+            """));
+        Assert.False(state.UpdateDocument(projects, first, "{ invalid"));
+        Assert.False(first.IsValid);
+        Assert.Equal("One changed", state.CurrentProject!.Course.Pages[0].Content["body"]);
+
+        Assert.True(state.UpdateDocument(projects, second, """
+            {"id":"two","templateId":"text-page","content":{"body":"Two changed"}}
+            """));
+        Assert.Equal("Two changed", state.CurrentProject.Course.Pages[1].Content["body"]);
+        Assert.True(state.HasUnsavedChanges);
+
+        state.CloseDocument("one");
+        Assert.Equal("One", state.CurrentProject.Course.Pages[0].Content["body"]);
+        Assert.Equal("Two changed", state.CurrentProject.Course.Pages[1].Content["body"]);
+        Assert.True(state.HasUnsavedChanges);
+    }
+
+    [Fact]
+    public void SavingDocumentsResetsDirtyStateAndKeepsOpenTabs()
+    {
+        var json = """
+            {"schemaVersion":"1.0","course":{"title":"Course","identifier":"course","language":"en"},
+             "pages":[{"id":"one","templateId":"text-page","content":{"body":"Before"}}]}
+            """;
+        var state = new WorkspaceState();
+        state.SetProject(new OpenProject("course.json", CourseParser.Parse(json), json, null));
+        var document = state.OpenPage(new ProjectStore(), "one");
+        Assert.True(state.UpdateDocument(new ProjectStore(), document, """
+            {"id":"one","templateId":"text-page","content":{"body":"After"}}
+            """));
+        Assert.True(state.HasUnsavedChanges);
+
+        state.MarkSaved(state.CurrentProject! with { OriginalJson = state.CurrentProject.Json });
+
+        Assert.False(state.HasUnsavedChanges);
+        Assert.Single(state.Documents);
+        Assert.Equal(document.Text, document.SavedText);
+    }
+
+    [Fact]
+    public void PageDocumentUndoRedoTracksEditsIndependently()
+    {
+        var first = new PageDocument("one", "original");
+        var second = new PageDocument("two", "separate");
+
+        first.RecordEdit("original", "changed");
+        first.Text = "changed";
+        Assert.True(first.CanUndo);
+        Assert.False(second.CanUndo);
+        Assert.Equal("original", first.Undo());
+        Assert.Equal("changed", first.Redo());
+        first.MarkSaved();
+        Assert.False(first.CanUndo);
+        Assert.False(first.CanRedo);
+    }
 }

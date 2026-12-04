@@ -8,6 +8,7 @@ public sealed record OpenProject(string FilePath, CourseDefinition Course, strin
 {
     public string Folder => Path.GetDirectoryName(FilePath)!;
     public string Name => Course.Title;
+    public string OriginalJson { get; init; } = Json;
 }
 
 public sealed class ProjectStore
@@ -31,19 +32,56 @@ public sealed class ProjectStore
         folder = Path.GetFullPath(folder);
         ValidateOutputFolder(folder);
 
-        var current = await File.ReadAllTextAsync(project.FilePath);
-        if (!string.Equals(current, project.Json, StringComparison.Ordinal))
-            throw new IOException("The project file changed since it was opened. Reopen it before saving.");
-
-        var root = JsonNode.Parse(current)!.AsObject();
+        var root = JsonNode.Parse(project.Json)!.AsObject();
         var settings = root["projectSettings"]?.AsObject();
         if (settings is null)
             root["projectSettings"] = settings = new JsonObject();
         settings["outputFolder"] = folder;
         var json = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
         var course = CourseParser.Parse(json);
-        await AtomicFile.WriteAsync(project.FilePath, json);
-        return new OpenProject(project.FilePath, course, json, folder);
+        return await SaveAsync(project with { Json = json, Course = course, OutputFolder = folder });
+    }
+
+    public string GetPageJson(OpenProject project, string pageId)
+    {
+        using var document = JsonDocument.Parse(project.Json);
+        foreach (var page in document.RootElement.GetProperty("pages").EnumerateArray())
+            if (page.GetProperty("id").GetString() == pageId) return page.GetRawText();
+        throw new ArgumentException($"Page '{pageId}' does not exist in this project.", nameof(pageId));
+    }
+
+    public OpenProject UpdatePage(OpenProject project, string pageId, string pageJson)
+    {
+        var updatedPage = CourseParser.ParsePage(pageJson);
+        if (!string.Equals(updatedPage.Id, pageId, StringComparison.Ordinal))
+            throw new CourseValidationException(new[] { "A page ID cannot be changed in its page editor." });
+
+        var root = JsonNode.Parse(project.Json)!.AsObject();
+        var pages = root["pages"]!.AsArray();
+        var pageIndex = -1;
+        for (var index = 0; index < pages.Count; index++)
+        {
+            if (pages[index]?["id"]?.GetValue<string>() != pageId) continue;
+            pageIndex = index;
+            break;
+        }
+        if (pageIndex < 0)
+            throw new ArgumentException($"Page '{pageId}' does not exist in this project.", nameof(pageId));
+
+        pages[pageIndex] = JsonNode.Parse(pageJson);
+        var json = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        return project with { Json = json, Course = CourseParser.Parse(json) };
+    }
+
+    public async Task<OpenProject> SaveAsync(OpenProject project)
+    {
+        CourseParser.Parse(project.Json);
+        var current = await File.ReadAllTextAsync(project.FilePath);
+        if (!string.Equals(current, project.OriginalJson, StringComparison.Ordinal))
+            throw new IOException("The project file changed since it was opened. Reopen it before saving.");
+        if (!string.Equals(project.Json, project.OriginalJson, StringComparison.Ordinal))
+            await AtomicFile.WriteAsync(project.FilePath, project.Json);
+        return project with { OriginalJson = project.Json };
     }
 
     public static void ValidateOutputFolder(string path)

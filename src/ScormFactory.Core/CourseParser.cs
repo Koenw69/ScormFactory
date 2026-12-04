@@ -85,39 +85,10 @@ public static class CourseParser
                 foreach (var pageEl in pagesEl.EnumerateArray())
                 {
                     var path = $"pages[{index++}]";
-                    if (pageEl.ValueKind != JsonValueKind.Object)
-                    {
-                        errors.Add($"{path} must be an object.");
-                        continue;
-                    }
-
-                    var id = GetString(pageEl, "id", $"{path}.id", errors);
-                    if (id is not null)
-                    {
-                        if (!IdPattern.IsMatch(id))
-                            errors.Add($"{path}.id '{id}' may only contain ASCII letters, numbers, hyphens and underscores.");
-                        if (!seen.Add(id))
-                            errors.Add($"Duplicate page id '{id}'.");
-                    }
-
-                    var templateId = GetString(pageEl, "templateId", $"{path}.templateId", errors);
-                    if (templateId is not null && !IdPattern.IsMatch(templateId))
-                        errors.Add($"{path}.templateId '{templateId}' may only contain ASCII letters, numbers, hyphens and underscores.");
-
-                    var content = new Dictionary<string, string>(StringComparer.Ordinal);
-                    if (TryGetObject(pageEl, "content", $"{path}.content", errors, out var contentEl))
-                    {
-                        foreach (var prop in contentEl.EnumerateObject())
-                        {
-                            if (prop.Value.ValueKind != JsonValueKind.String)
-                                errors.Add($"{path}.content.{prop.Name} must be a string.");
-                            else
-                                content[prop.Name] = prop.Value.GetString()!;
-                        }
-                    }
-
-                    if (id is not null && templateId is not null)
-                        pages.Add(new CoursePage(id, templateId, content));
+                    var page = ParsePageElement(pageEl, path, errors);
+                    if (page is null) continue;
+                    if (!seen.Add(page.Id)) errors.Add($"Duplicate page id '{page.Id}'.");
+                    pages.Add(page);
                 }
             }
 
@@ -126,6 +97,64 @@ public static class CourseParser
 
             return new CourseDefinition(schema!, title!, identifier!, language!, pages);
         }
+    }
+
+    public static CoursePage ParsePage(string json)
+    {
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(json, new JsonDocumentOptions
+            {
+                AllowDuplicateProperties = false,
+                AllowTrailingCommas = false,
+                CommentHandling = JsonCommentHandling.Disallow
+            });
+        }
+        catch (JsonException ex)
+        {
+            throw new CourseValidationException(new[] { $"Invalid page JSON: {ex.Message}" });
+        }
+
+        using (document)
+        {
+            var errors = new List<string>();
+            var page = ParsePageElement(document.RootElement, "page", errors);
+            if (errors.Count > 0) throw new CourseValidationException(errors);
+            return page!;
+        }
+    }
+
+    private static CoursePage? ParsePageElement(JsonElement pageEl, string path, List<string> errors)
+    {
+        if (pageEl.ValueKind != JsonValueKind.Object)
+        {
+            errors.Add($"{path} must be an object.");
+            return null;
+        }
+
+        var id = GetString(pageEl, "id", $"{path}.id", errors);
+        if (id is not null && !IdPattern.IsMatch(id))
+            errors.Add($"{path}.id '{id}' may only contain ASCII letters, numbers, hyphens and underscores.");
+
+        var templateId = GetString(pageEl, "templateId", $"{path}.templateId", errors);
+        if (templateId is not null && !IdPattern.IsMatch(templateId))
+            errors.Add($"{path}.templateId '{templateId}' may only contain ASCII letters, numbers, hyphens and underscores.");
+
+        var content = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (TryGetObject(pageEl, "content", $"{path}.content", errors, out var contentEl))
+        {
+            foreach (var prop in contentEl.EnumerateObject())
+            {
+                if (prop.Value.ValueKind != JsonValueKind.String)
+                    errors.Add($"{path}.content.{prop.Name} must be a string.");
+                else
+                    content[prop.Name] = prop.Value.GetString()!;
+            }
+        }
+
+        if (id is null || templateId is null) return null;
+        return new CoursePage(id, templateId, content);
     }
 
     private static string? GetString(JsonElement parent, string name, string path, List<string> errors)

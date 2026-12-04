@@ -6,19 +6,19 @@
         <MenuBarItem Text="File">
             <MenuFlyoutItem Text="New Project" IsEnabled="False" />
             <MenuFlyoutItem x:Name="OpenProjectMenuItem" Text="Open Project..." Clicked="OnOpenProject" />
-            <MenuFlyoutItem Text="Save" IsEnabled="False" />
-            <MenuFlyoutItem Text="Save As..." IsEnabled="False" />
+            <MenuFlyoutItem x:Name="SaveMenuItem" Text="Save" Clicked="OnSaveProject" IsEnabled="False" />
+            <MenuFlyoutItem x:Name="SaveAsMenuItem" Text="Save As..." Clicked="OnSaveAsProject" IsEnabled="False" />
             <MenuFlyoutItem x:Name="CloseProjectMenuItem" Text="Close Project" Clicked="OnCloseProject" IsEnabled="False" />
             <MenuFlyoutSeparator />
             <MenuFlyoutItem Text="Exit" Clicked="OnExit" />
         </MenuBarItem>
         <MenuBarItem Text="Edit">
-            <MenuFlyoutItem Text="Undo" IsEnabled="False" />
-            <MenuFlyoutItem Text="Redo" IsEnabled="False" />
-            <MenuFlyoutItem Text="Cut" IsEnabled="False" />
-            <MenuFlyoutItem Text="Copy" IsEnabled="False" />
-            <MenuFlyoutItem Text="Paste" IsEnabled="False" />
-            <MenuFlyoutItem Text="Find" IsEnabled="False" />
+            <MenuFlyoutItem x:Name="UndoMenuItem" Text="Undo" Clicked="OnUndo" IsEnabled="False" />
+            <MenuFlyoutItem x:Name="RedoMenuItem" Text="Redo" Clicked="OnRedo" IsEnabled="False" />
+            <MenuFlyoutItem x:Name="CutMenuItem" Text="Cut" Clicked="OnCut" IsEnabled="False" />
+            <MenuFlyoutItem x:Name="CopyMenuItem" Text="Copy" Clicked="OnCopy" IsEnabled="False" />
+            <MenuFlyoutItem x:Name="PasteMenuItem" Text="Paste" Clicked="OnPaste" IsEnabled="False" />
+            <MenuFlyoutItem x:Name="FindMenuItem" Text="Find" Clicked="OnFind" IsEnabled="False" />
         </MenuBarItem>
         <MenuBarItem Text="Project">
             <MenuFlyoutItem x:Name="ChooseFolderMenuItem" Text="Choose Output Folder..." Clicked="OnChooseFolder" IsEnabled="False" />
@@ -52,8 +52,8 @@
                 <Button x:Name="NewProjectButton" Text="New Project" IsEnabled="False" />
                 <Button x:Name="OpenProjectButton" Text="Open Project" Clicked="OnOpenProject" />
                 <Button x:Name="CloseProjectButton" Text="Close Project" Clicked="OnCloseProject" IsEnabled="False" />
-                <Button x:Name="SaveButton" Text="Save" IsEnabled="False" />
-                <Button x:Name="SaveAsButton" Text="Save As..." IsEnabled="False" />
+                <Button x:Name="SaveButton" Text="Save" Clicked="OnSaveProject" IsEnabled="False" />
+                <Button x:Name="SaveAsButton" Text="Save As..." Clicked="OnSaveAsProject" IsEnabled="False" />
                 <BoxView WidthRequest="1" HeightRequest="28" Color="#CDD3E0" VerticalOptions="Center" />
                 <Button x:Name="PreviewButton" Text="Preview" IsEnabled="False" />
                 <Button x:Name="ValidateButton" Text="Validate" IsEnabled="False" />
@@ -145,47 +145,79 @@
             </BoxView>
 
             <Grid x:Name="MainContentGrid" Grid.Column="3" Padding="10" RowDefinitions="Auto,*" RowSpacing="8">
-                <Grid ColumnDefinitions="*,Auto" Padding="12,8" BackgroundColor="White">
-                    <Label x:Name="WorkspaceTitleLabel" Text="Workspace" FontAttributes="Bold" VerticalOptions="Center" />
-                    <Label Grid.Column="1" Text="Editor and preview are planned for later phases"
-                           FontSize="11" TextColor="#667085" VerticalOptions="Center" />
+                <Grid RowDefinitions="Auto,Auto" Padding="12,6" BackgroundColor="White" RowSpacing="3">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label x:Name="WorkspaceTitleLabel" Text="Workspace" FontAttributes="Bold" VerticalOptions="Center" />
+                        <Label Grid.Column="1" Text="Preview is planned for Phase 4"
+                               FontSize="11" TextColor="#667085" VerticalOptions="Center" />
+                    </Grid>
+                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                        <Label x:Name="ProjectSummaryLabel" Text="No project open" FontSize="11"
+                               TextColor="#475467" LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                        <Label x:Name="OutputFolderLabel" Grid.Column="1" Text="Output folder: (not selected)"
+                               FontSize="11" TextColor="#475467" LineBreakMode="MiddleTruncation" VerticalOptions="Center" />
+                        <Button x:Name="ChooseButton" Grid.Column="2" Text="Choose Output Folder"
+                                Clicked="OnChooseFolder" IsEnabled="False" />
+                    </Grid>
                 </Grid>
-                <Grid x:Name="EditorPreviewGrid" Grid.Row="1" ColumnDefinitions="*,6,*" ColumnSpacing="0">
-                    <Border Padding="16" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
-                        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" RowSpacing="10">
-                            <Label Text="Editor Workspace" FontAttributes="Bold" FontSize="16" />
-                            <Label Grid.Row="1" Text="Page tabs and JSON editing will be added in later phases."
-                                   FontSize="13" TextColor="#667085" />
-                            <Label x:Name="ProjectSummaryLabel" Grid.Row="2" Text="No project open"
-                                   FontSize="13" LineBreakMode="WordWrap" />
-                            <Label x:Name="SelectedPageLabel" Grid.Row="3" Text="No page selected"
-                                   FontSize="13" LineBreakMode="WordWrap" />
-                            <Grid Grid.Row="4" ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                <Label x:Name="OutputFolderLabel" Text="Output folder: (not selected)"
-                                       FontSize="12" TextColor="#475467" VerticalOptions="Center"
-                                       LineBreakMode="MiddleTruncation" />
-                                <Button x:Name="ChooseButton" Grid.Column="1" Text="Choose Output Folder"
-                                        Clicked="OnChooseFolder" IsEnabled="False" />
+                <Grid Grid.Row="1" RowDefinitions="*,Auto" RowSpacing="8">
+                    <Grid x:Name="EditorPreviewGrid" ColumnDefinitions="*,6,*" ColumnSpacing="0">
+                        <Border Padding="10" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
+                            <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="6">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <Label Text="JSON View" FontAttributes="Bold" FontSize="16" VerticalOptions="Center" />
+                                    <Label x:Name="EditorDocumentStatus" Grid.Column="1" Text="No page open"
+                                           FontSize="12" TextColor="#667085" VerticalOptions="Center" />
+                                </Grid>
+                                <ScrollView Grid.Row="1" Orientation="Horizontal" BackgroundColor="#E8ECF6">
+                                    <HorizontalStackLayout x:Name="DocumentTabs" Padding="4" Spacing="4" />
+                                </ScrollView>
+                                <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="5">
+                                    <Label Text="Find:" VerticalOptions="Center" FontSize="12" />
+                                    <Entry x:Name="EditorSearchEntry" Grid.Column="1" Placeholder="Search page JSON"
+                                           IsEnabled="False" TextChanged="OnEditorSearchChanged" />
+                                    <Label x:Name="SearchResultLabel" Grid.Column="2" Text=""
+                                           VerticalOptions="Center" FontSize="11" />
+                                    <Button x:Name="UndoButton" Grid.Column="3" Text="Undo" Clicked="OnUndo" IsEnabled="False" />
+                                    <Button x:Name="RedoButton" Grid.Column="4" Text="Redo" Clicked="OnRedo" IsEnabled="False" />
+                                    <Button x:Name="FindNextButton" Grid.Column="5" Text="Next" Clicked="OnFindNext" IsEnabled="False" />
+                                </Grid>
+                                <Grid Grid.Row="3" RowDefinitions="*,Auto,Auto" BackgroundColor="White">
+                                    <Grid ColumnDefinitions="38,*">
+                                        <ScrollView Grid.Column="0" BackgroundColor="#F4F6FA">
+                                            <Label x:Name="LineNumbersLabel" Padding="6,8,2,8" Text="1"
+                                                   FontFamily="monospace" FontSize="12" TextColor="#667085"
+                                                   HorizontalTextAlignment="End" VerticalOptions="Start" />
+                                        </ScrollView>
+                                        <Editor x:Name="PageJsonEditor" Grid.Column="1" IsEnabled="False"
+                                                AutoSize="Disabled" FontFamily="monospace" FontSize="12"
+                                                TextChanged="OnPageJsonTextChanged" AutomationId="PageJsonEditor" />
+                                    </Grid>
+                                    <Label x:Name="EditorValidationLabel" Grid.Row="1" Text=""
+                                           FontSize="11" TextColor="#B42318" LineBreakMode="WordWrap" />
+                                    <Label Grid.Row="2" Text="Plain JSON editor; syntax coloring is not available in this MAUI control."
+                                           FontSize="10" TextColor="#667085" />
+                                </Grid>
                             </Grid>
-                            <Grid Grid.Row="5" RowDefinitions="Auto,*" RowSpacing="4">
-                                <Label Text="Status details (select text to copy)" FontSize="12" FontAttributes="Bold" />
-                                <Editor x:Name="StatusEditor" Grid.Row="1" IsReadOnly="True"
-                                        MinimumHeightRequest="80" AutomationId="StatusEditor" />
-                            </Grid>
-                        </Grid>
-                    </Border>
-                    <BoxView x:Name="WorkspaceSplitter" Grid.Column="1" Color="#C7CEDB">
-                        <BoxView.GestureRecognizers>
-                            <PanGestureRecognizer PanUpdated="OnWorkspaceSplitterPanUpdated" />
-                        </BoxView.GestureRecognizers>
-                    </BoxView>
-                    <Border Grid.Column="2" Padding="16" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
-                        <VerticalStackLayout Spacing="10">
-                            <Label Text="Preview" FontAttributes="Bold" FontSize="16" />
-                            <Label Text="Embedded learner preview will be implemented in a later phase."
-                                   FontSize="13" TextColor="#667085" />
-                        </VerticalStackLayout>
-                    </Border>
+                        </Border>
+                        <BoxView x:Name="WorkspaceSplitter" Grid.Column="1" Color="#C7CEDB">
+                            <BoxView.GestureRecognizers>
+                                <PanGestureRecognizer PanUpdated="OnWorkspaceSplitterPanUpdated" />
+                            </BoxView.GestureRecognizers>
+                        </BoxView>
+                        <Border Grid.Column="2" Padding="16" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
+                            <VerticalStackLayout Spacing="10">
+                                <Label Text="Preview — planned for Phase 4" FontAttributes="Bold" FontSize="16" />
+                                <Label Text="Page editing is available in this phase. Embedded learner preview is not operational yet."
+                                       FontSize="13" TextColor="#667085" />
+                            </VerticalStackLayout>
+                        </Border>
+                    </Grid>
+                    <Grid Grid.Row="1" RowDefinitions="Auto,*" RowSpacing="4" HeightRequest="100">
+                        <Label Text="Status details (select text to copy)" FontSize="12" FontAttributes="Bold" />
+                        <Editor x:Name="StatusEditor" Grid.Row="1" IsReadOnly="True"
+                                MinimumHeightRequest="50" AutomationId="StatusEditor" />
+                    </Grid>
                 </Grid>
             </Grid>
         </Grid>

@@ -2,7 +2,7 @@
 
 ## Purpose and constraints
 
-This plan maps the IDE requirements to the current SCORM Factory implementation. It was approved before implementation. Phases 1–2 are implemented; later phases have not started.
+This plan maps the IDE requirements to the current SCORM Factory implementation. It was approved before implementation. Phases 1–3 are implemented with the editor syntax-coloring limitation recorded below; later phases have not started.
 
 The work retains the existing .NET 11 and .NET MAUI targets, uses the project JSON file as the learning-content source of truth, keeps application preferences in local settings JSON, and introduces no database. Existing project files must remain readable and unknown JSON properties must survive edits and saves.
 
@@ -28,7 +28,7 @@ Reusable functionality:
 
 ## Current gaps and contract mismatches
 
-Phases 1–2 add the shell, menus, toolbar, activity bar, resizable panes, status bar and project-backed navigation. There are no document tabs, page editor, page settings, template catalog, embedded browser, project validation command or persistent workspace-layout preferences. New Project, Save/Save As and Reports remain disabled.
+Phases 1–3 add the shell, menus, toolbar, activity bar, resizable panes, status bar, project-backed navigation, document tabs and safe page editing. There are no page settings, template catalog, embedded browser, project validation command or persistent workspace-layout preferences. New Project and Reports remain disabled.
 
 The parsed project contract is narrower than the mockup:
 
@@ -113,7 +113,7 @@ These are scope/contract decisions, not reasons to fabricate data. Until a compa
 - [x] No chapter/module hierarchy is fabricated for the flat schema.
 - [x] Existing project file-open and generator Core paths are unchanged; desktop workflow regression remains unverified.
 
-When search hides the current selection, the Explorer and workspace retain it; clearing search restores the list highlight. Selecting a filtered-out page in the Explorer clears the search. Changing the output folder retains the page selection. Page editing and document tabs remain Phase 3 work.
+When search hides the current selection, the Explorer and workspace retain it; clearing search restores the list highlight. Selecting a filtered-out page in the Explorer clears the search. Changing the output folder retains the page selection. Page editing and document tabs were delivered in Phase 3.
 
 **Validation:** All 36 Core and workspace/navigation tests pass. The MAUI app build is blocked here by missing workloads; XML well-formedness is checked, but it does not replace a Windows or Mac Catalyst build and smoke test.
 
@@ -122,6 +122,8 @@ When search hides the current selection, the Explorer and workspace retain it; c
 **Technical risks:** `CourseDefinition` currently exposes only required fields and a flat page list. Unknown project properties must remain available for preservation, while UI display should use validated structured data. Media existence cannot be reliably determined until the project/media path convention is defined.
 
 ### Phase 3 — Multi-document page editor and safe save path
+
+**Progress: Implemented. All Core/workspace tests pass. MAUI build and desktop editor/save smoke tests remain unverified in this Linux environment because required workloads/platforms are unavailable.**
 
 **Work**
 
@@ -132,12 +134,23 @@ When search hides the current selection, the Explorer and workspace retain it; c
 
 **Acceptance criteria**
 
-- Two or more pages can be open in separate tabs and retain their independent editor text/dirty state when switching.
-- The editor displays and edits only the selected page JSON fragment.
-- Invalid page JSON/schema edits are visibly marked, do not replace the last valid in-memory page, do not refresh the preview, and cannot corrupt/overwrite the project file.
-- Saving a valid page changes only that page's intended JSON fragment; unknown properties and all unrelated page/project data remain intact.
-- External modifications are detected and surfaced rather than silently overwritten; writes remain atomic.
-- Save As preserves the project data and redirects the active project only after a successful save.
+- [x] Multiple pages can remain open in independent tabs with per-document text and dirty state; switching preserves buffers. Automated state tests pass; desktop verification remains outstanding.
+- [x] The editor opens and edits only the selected page JSON fragment. Page IDs are kept immutable to preserve stable document/tab identity.
+- [x] Invalid JSON/page-schema edits are shown with an error and do not replace the last valid in-memory page. Save and Save As refuse while any open tab has invalid text.
+- [x] Valid edits are merged into the parsed in-memory project; Core save tests verify unknown properties and unrelated pages survive.
+- [x] Saves compare against the original on-disk snapshot and use the existing atomic writer. External edits are reported rather than overwritten.
+- [x] Save As writes through the MAUI CommunityToolkit FileSaver and switches the workspace only after reopening the written project.
+- [x] Close Project, document tab close, and File > Exit prompt with Save/Discard/Cancel.
+- [ ] Native operating-system window close button interception is not implemented; users need File > Exit to receive the unsaved-changes prompt.
+- [ ] JSON syntax coloring is not implemented. The MAUI built-in `Editor` is used with a numbered gutter, search, clipboard operations and undo/redo; syntax colors remain deferred until a cross-platform editor is validated.
+
+**Deviations and limitations**
+
+- Phase 0's editor feasibility prototype was not completed. A prerelease `CodeEdit.Maui` candidate was inspected, but its compatibility with this app's existing Windows and Mac Catalyst targets could not be verified because the required MAUI build workloads are unavailable here. To avoid an unverified UI framework or deployment-target change, this phase uses the built-in MAUI `Editor`; syntax colors are therefore deferred. No package or project framework changes were made.
+- The page `id` is immutable in the fragment editor because it is the stable key for open documents and tabs. Other schema-valid page properties can be edited.
+- Native titlebar close is not guarded; use the in-app File > Exit command.
+
+**Validation:** All 42 tests pass, including focused fragment-validation, unknown-property preservation, external-change conflict, multi-document state and undo/redo tests. XAML parses and event handlers resolve statically. The app build is blocked by missing MAUI workloads (`NETSDK1147`); no Windows or Mac Catalyst editor/save smoke test was performed.
 
 **Dependencies:** Phases 0–2. The safe Core save mechanism is required before exposing page edits as persistent.
 
