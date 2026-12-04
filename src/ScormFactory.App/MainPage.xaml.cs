@@ -12,10 +12,19 @@ public partial class MainPage : ContentPage
     private readonly TemplateFolderProvider _templates;
     private readonly ProjectStore _projects;
     private readonly ProjectAccess _projectAccess;
+    private readonly CourseRenderService _courseRenderer = new();
+    private readonly SemaphoreSlim _previewWriteGate = new(1, 1);
+    private readonly List<string> _retiredPreviewDirectories = new();
     private readonly WorkspaceState _workspace = new();
+    private CancellationTokenSource? _previewRefreshCancellation;
     private string? _templateFolder;
     private string? _latestIndex;
     private string? _latestFolder;
+    private string? _previewRoot;
+    private string? _previewDirectory;
+    private string? _previewPagePath;
+    private string? _previewRenderedPageId;
+    private Dictionary<string, string> _previewPageIdsByPath = new(StringComparer.Ordinal);
     private double _sidebarWidth = 260;
     private double _leftPaneHeight = 280;
     private double _workspaceColumnWidth;
@@ -37,6 +46,12 @@ public partial class MainPage : ContentPage
         _projects = projects;
         _projectAccess = projectAccess;
         _navigationReady = true;
+        PreviewPane.SizeChanged += (_, _) =>
+        {
+            if (ViewportPicker.SelectedItem?.ToString() == "Desktop")
+                OnViewportChanged(this, EventArgs.Empty);
+        };
+        SetWorkspaceMode("Split");
         RefreshNavigation(resetSearch: true);
         Loaded += async (_, _) => await InitializeAsync();
     }
@@ -46,6 +61,15 @@ public partial class MainPage : ContentPage
         var template = await _templates.GetAsync();
         _templateFolder = template.Folder;
         TemplateFolderLabel.Text = template.Folder is null ? "Template folder: not configured" : $"Template folder: {template.Folder}";
+        try
+        {
+            _previewRoot = Path.Combine(FileSystem.CacheDirectory, "scormfactory-preview");
+            Directory.CreateDirectory(_previewRoot);
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not initialize the preview cache: {ex.Message}", isError: true);
+        }
         try
         {
             await _projectAccess.InitializeAsync();
@@ -106,6 +130,7 @@ public partial class MainPage : ContentPage
         }
         _workspace.SetProject(project);
         _latestFolder = _latestIndex = null;
+        ClearPreview();
         _projectExpanded = _courseExpanded = true;
         RefreshNavigation(resetSearch: true);
         WorkspaceTitleLabel.Text = $"Workspace — {project.Name}";
@@ -128,6 +153,7 @@ public partial class MainPage : ContentPage
         if (!await ConfirmUnsavedChangesAsync()) return;
         _workspace.SetProject(null);
         _latestFolder = _latestIndex = null;
+        ClearPreview();
         RefreshNavigation(resetSearch: true);
         WorkspaceTitleLabel.Text = "Workspace";
         ProjectSummaryLabel.Text = "No project open";
@@ -410,6 +436,7 @@ public partial class MainPage : ContentPage
                 {
                     _workspace.SelectDocument(document.PageId);
                     RefreshNavigation();
+                    QueuePreviewRefresh();
                 })
             };
             var close = new Button
@@ -468,6 +495,7 @@ public partial class MainPage : ContentPage
         }
         _projectExpanded = _courseExpanded = true;
         RefreshNavigation();
+        QueuePreviewRefresh();
     }
 
     private async Task CloseDocumentAsync(PageDocument document)
@@ -482,6 +510,7 @@ public partial class MainPage : ContentPage
         }
         _workspace.CloseDocument(document.PageId);
         RefreshNavigation();
+        QueuePreviewRefresh();
     }
 
     private void OnPageJsonTextChanged(object? sender, TextChangedEventArgs e)
@@ -489,12 +518,13 @@ public partial class MainPage : ContentPage
         var document = _workspace.ActiveDocument;
         if (_loadingEditor || document is null) return;
         document.RecordEdit(e.OldTextValue ?? string.Empty, e.NewTextValue ?? string.Empty);
-        _workspace.UpdateDocument(_projects, document, e.NewTextValue ?? string.Empty);
+        var isValid = _workspace.UpdateDocument(_projects, document, e.NewTextValue ?? string.Empty);
         RenderProjectTree();
         RenderPageList();
         RenderDocumentTabs();
         RenderActiveDocument(reloadText: false);
         UpdateCommandState();
+        HandlePreviewEdit(isValid);
     }
 
     private void OnEditorSearchChanged(object? sender, TextChangedEventArgs e) => UpdateSearchResult();
@@ -544,11 +574,12 @@ public partial class MainPage : ContentPage
         _loadingEditor = true;
         try { PageJsonEditor.Text = text; }
         finally { _loadingEditor = false; }
-        _workspace.UpdateDocument(_projects, document, text);
+        var isValid = _workspace.UpdateDocument(_projects, document, text);
         RenderProjectTree();
         RenderPageList();
         RenderDocumentTabs();
         RenderActiveDocument(reloadText: false);
+        HandlePreviewEdit(isValid);
     }
 
     private void OnUndo(object? sender, EventArgs e) => ApplyEditorHistory(_workspace.ActiveDocument?.Undo());
@@ -601,11 +632,12 @@ public partial class MainPage : ContentPage
             PageJsonEditor.SelectionLength = 0;
         }
         finally { _loadingEditor = false; }
-        _workspace.UpdateDocument(_projects, document, updated);
+        var isValid = _workspace.UpdateDocument(_projects, document, updated);
         RenderProjectTree();
         RenderPageList();
         RenderDocumentTabs();
         RenderActiveDocument(reloadText: false);
+        HandlePreviewEdit(isValid);
     }
 
     private void OnPageSearchChanged(object? sender, TextChangedEventArgs e)
@@ -684,6 +716,316 @@ public partial class MainPage : ContentPage
         if (error is not null) SetStatus(error, isError: true);
     }
 
+    private void OnJsonOnly(object? sender, EventArgs e) => SetWorkspaceMode("JSON");
+    private void OnSplitView(object? sender, EventArgs e) => SetWorkspaceMode("Split");
+    private void OnPreviewOnly(object? sender, EventArgs e) => SetWorkspaceMode("Preview");
+
+    private void SetWorkspaceMode(string mode)
+    {
+        var showEditor = mode != "Preview";
+        var showPreview = mode != "JSON";
+        var split = showEditor && showPreview;
+        EditorPane.IsVisible = showEditor;
+        PreviewPane.IsVisible = showPreview;
+        WorkspaceSplitter.IsVisible = split;
+        EditorPreviewGrid.ColumnDefinitions[0].Width = showEditor
+            ? GridLength.Star : new GridLength(0);
+        EditorPreviewGrid.ColumnDefinitions[1].Width = split
+            ? new GridLength(6) : new GridLength(0);
+        EditorPreviewGrid.ColumnDefinitions[2].Width = showPreview
+            ? GridLength.Star : new GridLength(0);
+        JsonOnlyButton.BackgroundColor = mode == "JSON" ? Color.FromArgb("#D7E5FF") : Colors.White;
+        SplitViewButton.BackgroundColor = mode == "Split" ? Color.FromArgb("#D7E5FF") : Colors.White;
+        PreviewOnlyButton.BackgroundColor = mode == "Preview" ? Color.FromArgb("#D7E5FF") : Colors.White;
+    }
+
+    private void OnViewportChanged(object? sender, EventArgs e)
+    {
+        CoursePreview.WidthRequest = ViewportPicker.SelectedItem?.ToString() switch
+        {
+            "Tablet" => 768,
+            "Mobile" => 390,
+            _ => PreviewPane.Width > 0 ? Math.Max(200, PreviewPane.Width - 20) : -1
+        };
+    }
+
+    private async void OnZoomChanged(object? sender, EventArgs e)
+    {
+        await OnZoomChangedAsync();
+    }
+
+    private async void OnRefreshPreview(object? sender, EventArgs e)
+    {
+        CancelQueuedPreviewRefresh();
+        var cancellation = new CancellationTokenSource();
+        _previewRefreshCancellation = cancellation;
+        try
+        {
+            await RefreshPreviewAsync(cancellation.Token);
+        }
+        finally
+        {
+            if (ReferenceEquals(_previewRefreshCancellation, cancellation))
+                _previewRefreshCancellation = null;
+            cancellation.Dispose();
+        }
+    }
+
+    private async void OnOpenPreviewExternally(object? sender, EventArgs e)
+    {
+        if (_previewPagePath is null) return;
+        var error = await _opener.OpenFileAsync(_previewPagePath);
+        if (error is not null)
+        {
+            PreviewStatusLabel.Text = error;
+            SetStatus(error, isError: true);
+        }
+    }
+
+    private void OnPreviewNavigating(object? sender, WebNavigatingEventArgs e)
+    {
+        if (!Uri.TryCreate(e.Url, UriKind.Absolute, out var uri) ||
+            !uri.IsFile ||
+            !_previewPageIdsByPath.TryGetValue(Path.GetFullPath(uri.LocalPath), out var pageId))
+        {
+            e.Cancel = true;
+            PreviewStatusLabel.Text = "Navigation outside the generated course preview is blocked.";
+            return;
+        }
+
+        if (_workspace.Structure?.Pages.Any(page => page.Id == pageId) != true)
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        if (_workspace.SelectedPageId != pageId)
+        {
+            _workspace.OpenPage(_projects, pageId);
+            RefreshNavigation();
+        }
+    }
+
+    private void OnPreviewNavigated(object? sender, WebNavigatedEventArgs e)
+    {
+        if (e.Result != WebNavigationResult.Success)
+        {
+            var message = $"Preview page could not be loaded: {e.Result}.";
+            PreviewStatusLabel.Text = message;
+            SetStatus(message, isError: true);
+            return;
+        }
+
+        if (Uri.TryCreate(e.Url, UriKind.Absolute, out var navigatedUri) &&
+            navigatedUri.IsFile &&
+            _previewPageIdsByPath.TryGetValue(Path.GetFullPath(navigatedUri.LocalPath), out var pageId))
+        {
+            _previewRenderedPageId = pageId;
+            _previewPagePath = Path.GetFullPath(navigatedUri.LocalPath);
+            UpdateCommandState();
+        }
+
+        foreach (var directory in _retiredPreviewDirectories.ToArray())
+        {
+            try
+            {
+                if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+                _retiredPreviewDirectories.Remove(directory);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                var message = $"Could not clean a previous preview cache: {ex.Message}";
+                PreviewStatusLabel.Text = message;
+                SetStatus(message, isError: true);
+            }
+        }
+        _ = OnZoomChangedAsync();
+    }
+
+    private Task OnZoomChangedAsync()
+    {
+        if (CoursePreview.Source is null) return Task.CompletedTask;
+        var zoom = ZoomPicker.SelectedItem?.ToString();
+        if (string.IsNullOrWhiteSpace(zoom)) return Task.CompletedTask;
+        return ApplyPreviewZoomAsync(zoom);
+    }
+
+    private async Task ApplyPreviewZoomAsync(string zoom)
+    {
+        try
+        {
+            await CoursePreview.EvaluateJavaScriptAsync(
+                $"document.documentElement.style.zoom='{zoom.Replace("%", "", StringComparison.Ordinal)}%';");
+        }
+        catch (Exception ex)
+        {
+            PreviewStatusLabel.Text = $"Could not apply preview zoom: {ex.Message}";
+        }
+    }
+
+    private void HandlePreviewEdit(bool isValid)
+    {
+        if (isValid)
+        {
+            QueuePreviewRefresh();
+            return;
+        }
+        CancelQueuedPreviewRefresh();
+        PreviewStatusLabel.Text = "Preview unchanged; the active page has invalid JSON or page data.";
+    }
+
+    private void QueuePreviewRefresh()
+    {
+        CancelQueuedPreviewRefresh();
+        var document = _workspace.ActiveDocument;
+        if (document?.ValidationError is not null) return;
+        var cancellation = new CancellationTokenSource();
+        _previewRefreshCancellation = cancellation;
+        _ = RefreshPreviewAfterDelayAsync(cancellation);
+    }
+
+    private void CancelQueuedPreviewRefresh()
+    {
+        var cancellation = _previewRefreshCancellation;
+        _previewRefreshCancellation = null;
+        cancellation?.Cancel();
+    }
+
+    private async Task RefreshPreviewAfterDelayAsync(CancellationTokenSource cancellation)
+    {
+        try
+        {
+            await Task.Delay(350, cancellation.Token);
+            await RefreshPreviewAsync(cancellation.Token);
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            if (ReferenceEquals(_previewRefreshCancellation, cancellation))
+                _previewRefreshCancellation = null;
+            cancellation.Dispose();
+        }
+    }
+
+    private async Task RefreshPreviewAsync(CancellationToken cancellationToken)
+    {
+        var project = _workspace.CurrentProject;
+        var pageId = _workspace.SelectedPageId;
+        if (project is null || pageId is null)
+        {
+            PreviewStatusLabel.Text = "Open a project and select a page to preview.";
+            return;
+        }
+        if (_workspace.ActiveDocument?.ValidationError is not null)
+        {
+            PreviewStatusLabel.Text = "Preview unchanged; the active page has invalid JSON or page data.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_templateFolder))
+        {
+            PreviewStatusLabel.Text = "Preview unavailable: template folder is not configured.";
+            return;
+        }
+
+        try
+        {
+            PreviewStatusLabel.Text = "Rendering course preview…";
+            var result = await _courseRenderer.RenderAsync(project.Json, _templateFolder, cancellationToken);
+            if (cancellationToken.IsCancellationRequested) return;
+            if (!result.Success)
+            {
+                var message = "Preview unchanged. " + string.Join(" ", result.Errors);
+                PreviewStatusLabel.Text = message;
+                SetStatus(message, isError: true);
+                return;
+            }
+
+            var page = result.Pages.FirstOrDefault(item => item.PageId == pageId);
+            if (page is null)
+            {
+                PreviewStatusLabel.Text = $"Preview unavailable: page '{pageId}' is not in the rendered project.";
+                return;
+            }
+
+            await _previewWriteGate.WaitAsync(cancellationToken);
+            string previewDirectory;
+            try
+            {
+                if (project.Json != _workspace.CurrentProject?.Json ||
+                    pageId != _workspace.SelectedPageId ||
+                    cancellationToken.IsCancellationRequested)
+                    return;
+                var previewRoot = _previewRoot ?? throw new InvalidOperationException("Preview cache is not initialized.");
+                previewDirectory = Path.Combine(previewRoot, Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(previewDirectory);
+                try
+                {
+                    foreach (var renderedPage in result.Pages)
+                    {
+                        await File.WriteAllTextAsync(
+                            Path.Combine(previewDirectory, renderedPage.FileName), renderedPage.Html,
+                            new System.Text.UTF8Encoding(false), cancellationToken);
+                    }
+                    foreach (var (name, bytes) in result.Assets)
+                        await File.WriteAllBytesAsync(Path.Combine(previewDirectory, name), bytes, cancellationToken);
+                }
+                catch
+                {
+                    if (Directory.Exists(previewDirectory)) Directory.Delete(previewDirectory, recursive: true);
+                    throw;
+                }
+            }
+            finally { _previewWriteGate.Release(); }
+
+            if (cancellationToken.IsCancellationRequested ||
+                project.Json != _workspace.CurrentProject?.Json ||
+                pageId != _workspace.SelectedPageId)
+            {
+                if (Directory.Exists(previewDirectory)) Directory.Delete(previewDirectory, recursive: true);
+                return;
+            }
+
+            if (_previewDirectory is not null)
+                _retiredPreviewDirectories.Add(_previewDirectory);
+            _previewDirectory = previewDirectory;
+            _previewPageIdsByPath = result.Pages.ToDictionary(
+                item => Path.GetFullPath(Path.Combine(previewDirectory, item.FileName)),
+                item => item.PageId, StringComparer.Ordinal);
+            _previewPagePath = Path.GetFullPath(Path.Combine(previewDirectory, page.FileName));
+            _previewRenderedPageId = page.PageId;
+            OnViewportChanged(this, EventArgs.Empty);
+            var previewUri = new UriBuilder(new Uri(_previewPagePath))
+            {
+                Query = "refresh=" + Guid.NewGuid().ToString("N")
+            };
+            CoursePreview.Source = new UrlWebViewSource { Url = previewUri.Uri.AbsoluteUri };
+            var warningText = result.Warnings.Count == 0 ? "" : " Warnings: " + string.Join(" ", result.Warnings);
+            PreviewStatusLabel.Text = $"Preview ready — {page.PageId}.{warningText}";
+            UpdateCommandState();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            var message = $"Could not render the course preview: {ex.Message}";
+            PreviewStatusLabel.Text = "Preview unchanged. " + message;
+            SetStatus(message, isError: true);
+        }
+    }
+
+    private void ClearPreview()
+    {
+        CancelQueuedPreviewRefresh();
+        if (_previewDirectory is not null)
+            _retiredPreviewDirectories.Add(_previewDirectory);
+        _previewDirectory = null;
+        _previewPageIdsByPath.Clear();
+        _previewRenderedPageId = null;
+        _previewPagePath = null;
+        CoursePreview.Source = null;
+        PreviewStatusLabel.Text = "Open a project and select a page to preview.";
+        UpdateCommandState();
+    }
+
     private void SetBusy(bool busy)
     {
         _workspace.IsBusy = busy;
@@ -695,6 +1037,8 @@ public partial class MainPage : ContentPage
     {
         var hasProject = _workspace.CurrentProject is not null;
         var hasDocument = _workspace.ActiveDocument is not null;
+        var canOpenPreview = _previewPagePath is not null &&
+                             _previewRenderedPageId == _workspace.SelectedPageId;
         var canEdit = hasDocument && !_workspace.IsBusy;
         PageJsonEditor.IsEnabled = hasDocument && !_workspace.IsBusy;
         EditorSearchEntry.IsEnabled = hasDocument && !_workspace.IsBusy;
@@ -717,6 +1061,7 @@ public partial class MainPage : ContentPage
                     ? $"{_workspace.CurrentProject!.Name} — Unsaved changes"
                     : _workspace.CurrentProject!.Name;
         ExportButton.IsEnabled = GenerateMenuItem.IsEnabled = canGenerate;
+        PreviewButton.IsEnabled = OpenPreviewButton.IsEnabled = canOpenPreview && !_workspace.IsBusy;
         PackageMenuItem.IsEnabled = !_workspace.IsBusy && _latestFolder is not null;
         OpenCourseMenuItem.IsEnabled = !_workspace.IsBusy && _latestIndex is not null;
         OpenFolderMenuItem.IsEnabled = !_workspace.IsBusy && _latestFolder is not null;

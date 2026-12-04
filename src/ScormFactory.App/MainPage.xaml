@@ -31,9 +31,9 @@
             <MenuFlyoutItem Text="Project Explorer" IsEnabled="False" />
             <MenuFlyoutItem Text="Page List" IsEnabled="False" />
             <MenuFlyoutSeparator />
-            <MenuFlyoutItem Text="JSON Only" IsEnabled="False" />
-            <MenuFlyoutItem Text="Preview Only" IsEnabled="False" />
-            <MenuFlyoutItem Text="Split View" IsEnabled="False" />
+            <MenuFlyoutItem Text="JSON Only" Clicked="OnJsonOnly" />
+            <MenuFlyoutItem Text="Preview Only" Clicked="OnPreviewOnly" />
+            <MenuFlyoutItem Text="Split View" Clicked="OnSplitView" />
         </MenuBarItem>
         <MenuBarItem Text="Tools">
             <MenuFlyoutItem Text="Validate Project" IsEnabled="False" />
@@ -55,7 +55,7 @@
                 <Button x:Name="SaveButton" Text="Save" Clicked="OnSaveProject" IsEnabled="False" />
                 <Button x:Name="SaveAsButton" Text="Save As..." Clicked="OnSaveAsProject" IsEnabled="False" />
                 <BoxView WidthRequest="1" HeightRequest="28" Color="#CDD3E0" VerticalOptions="Center" />
-                <Button x:Name="PreviewButton" Text="Preview" IsEnabled="False" />
+                <Button x:Name="PreviewButton" Text="Refresh Preview" Clicked="OnRefreshPreview" IsEnabled="False" />
                 <Button x:Name="ValidateButton" Text="Validate" IsEnabled="False" />
                 <Button x:Name="ExportButton" Text="Export" Clicked="OnGenerate" IsEnabled="False" />
                 <Button x:Name="ReportsButton" Text="Reports" IsEnabled="False" />
@@ -148,8 +148,11 @@
                 <Grid RowDefinitions="Auto,Auto" Padding="12,6" BackgroundColor="White" RowSpacing="3">
                     <Grid ColumnDefinitions="*,Auto">
                         <Label x:Name="WorkspaceTitleLabel" Text="Workspace" FontAttributes="Bold" VerticalOptions="Center" />
-                        <Label Grid.Column="1" Text="Preview is planned for Phase 4"
-                               FontSize="11" TextColor="#667085" VerticalOptions="Center" />
+                        <HorizontalStackLayout Grid.Column="1" Spacing="4">
+                            <Button x:Name="JsonOnlyButton" Text="JSON Only" Clicked="OnJsonOnly" />
+                            <Button x:Name="SplitViewButton" Text="Split" Clicked="OnSplitView" />
+                            <Button x:Name="PreviewOnlyButton" Text="Preview Only" Clicked="OnPreviewOnly" />
+                        </HorizontalStackLayout>
                     </Grid>
                     <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                         <Label x:Name="ProjectSummaryLabel" Text="No project open" FontSize="11"
@@ -162,7 +165,7 @@
                 </Grid>
                 <Grid Grid.Row="1" RowDefinitions="*,Auto" RowSpacing="8">
                     <Grid x:Name="EditorPreviewGrid" ColumnDefinitions="*,6,*" ColumnSpacing="0">
-                        <Border Padding="10" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
+                        <Border x:Name="EditorPane" Padding="10" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
                             <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="6">
                                 <Grid ColumnDefinitions="*,Auto">
                                     <Label Text="JSON View" FontAttributes="Bold" FontSize="16" VerticalOptions="Center" />
@@ -205,12 +208,43 @@
                                 <PanGestureRecognizer PanUpdated="OnWorkspaceSplitterPanUpdated" />
                             </BoxView.GestureRecognizers>
                         </BoxView>
-                        <Border Grid.Column="2" Padding="16" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
-                            <VerticalStackLayout Spacing="10">
-                                <Label Text="Preview — planned for Phase 4" FontAttributes="Bold" FontSize="16" />
-                                <Label Text="Page editing is available in this phase. Embedded learner preview is not operational yet."
-                                       FontSize="13" TextColor="#667085" />
-                            </VerticalStackLayout>
+                        <Border x:Name="PreviewPane" Grid.Column="2" Padding="8" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
+                            <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="5">
+                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
+                                    <Label Text="Learner Preview" FontAttributes="Bold" FontSize="16" VerticalOptions="Center" />
+                                    <Button Grid.Column="1" Text="Refresh" Clicked="OnRefreshPreview" />
+                                    <Button x:Name="OpenPreviewButton" Grid.Column="2" Text="Open in Browser"
+                                            Clicked="OnOpenPreviewExternally" IsEnabled="False" />
+                                </Grid>
+                                <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,*" ColumnSpacing="5">
+                                    <Label Text="Viewport" VerticalOptions="Center" FontSize="11" />
+                                    <Picker x:Name="ViewportPicker" Grid.Column="1" Title="Viewport" SelectedIndex="0"
+                                            SelectedIndexChanged="OnViewportChanged" FontSize="11">
+                                        <Picker.Items>
+                                            <x:String>Desktop</x:String>
+                                            <x:String>Tablet</x:String>
+                                            <x:String>Mobile</x:String>
+                                        </Picker.Items>
+                                    </Picker>
+                                    <Label Grid.Column="2" Text="Zoom" VerticalOptions="Center" FontSize="11" />
+                                    <Picker x:Name="ZoomPicker" Grid.Column="3" Title="Zoom" SelectedIndex="2"
+                                            SelectedIndexChanged="OnZoomChanged" FontSize="11">
+                                        <Picker.Items>
+                                            <x:String>75%</x:String>
+                                            <x:String>90%</x:String>
+                                            <x:String>100%</x:String>
+                                            <x:String>110%</x:String>
+                                            <x:String>125%</x:String>
+                                        </Picker.Items>
+                                    </Picker>
+                                </Grid>
+                                <Label x:Name="PreviewStatusLabel" Grid.Row="2" Text="Open a project and select a page to preview."
+                                       FontSize="11" TextColor="#667085" LineBreakMode="WordWrap" />
+                                <ScrollView Grid.Row="3" Orientation="Horizontal" HorizontalOptions="Fill">
+                                    <WebView x:Name="CoursePreview" Navigating="OnPreviewNavigating" Navigated="OnPreviewNavigated"
+                                             HorizontalOptions="Fill" VerticalOptions="Fill" />
+                                </ScrollView>
+                            </Grid>
                         </Border>
                     </Grid>
                     <Grid Grid.Row="1" RowDefinitions="Auto,*" RowSpacing="4" HeightRequest="100">

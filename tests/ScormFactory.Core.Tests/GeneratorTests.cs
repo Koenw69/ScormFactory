@@ -48,6 +48,24 @@ public sealed class GeneratorTests : IDisposable
     private Task<GenerationResult> Gen(string json) => new CourseGenerator().GenerateAsync(json, _templates, _output);
 
     [Fact]
+    public async Task SharedPreviewRendererProducesTheSamePagesAndAssetsAsExport()
+    {
+        var json = SampleJson();
+        var rendered = await new CourseRenderService().RenderAsync(json, _templates);
+        var generated = await Gen(json);
+
+        Assert.True(rendered.Success, string.Join("; ", rendered.Errors));
+        Assert.True(generated.Success, string.Join("; ", generated.Errors));
+        Assert.Equal(
+            new[] { "index.html", "summary.html" },
+            rendered.Pages.Select(page => page.FileName).ToArray());
+        foreach (var page in rendered.Pages)
+            Assert.Equal(page.Html, await File.ReadAllTextAsync(Path.Combine(generated.VersionFolder!, page.FileName)));
+        foreach (var (name, bytes) in rendered.Assets)
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(generated.VersionFolder!, name)));
+    }
+
+    [Fact]
     public async Task GeneratesTwoSeparatePagesWithLinks()
     {
         var r = await Gen(SampleJson());

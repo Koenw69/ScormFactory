@@ -2,7 +2,7 @@
 
 ## Purpose and constraints
 
-This plan maps the IDE requirements to the current SCORM Factory implementation. It was approved before implementation. Phases 1–3 are implemented with the editor syntax-coloring limitation recorded below; later phases have not started.
+This plan maps the IDE requirements to the current SCORM Factory implementation. It was approved before implementation. Phases 1–4 are implemented with the editor syntax-coloring limitation recorded below; later phases have not started.
 
 The work retains the existing .NET 11 and .NET MAUI targets, uses the project JSON file as the learning-content source of truth, keeps application preferences in local settings JSON, and introduces no database. Existing project files must remain readable and unknown JSON properties must survive edits and saves.
 
@@ -28,7 +28,7 @@ Reusable functionality:
 
 ## Current gaps and contract mismatches
 
-Phases 1–3 add the shell, menus, toolbar, activity bar, resizable panes, status bar, project-backed navigation, document tabs and safe page editing. There are no page settings, template catalog, embedded browser, project validation command or persistent workspace-layout preferences. New Project and Reports remain disabled.
+Phases 1–4 add the shell, menus, toolbar, activity bar, resizable panes, status bar, project-backed navigation, document tabs, safe page editing and an embedded learner preview. There are no page settings, template catalog, project validation command or persistent workspace-layout preferences. New Project and Reports remain disabled.
 
 The parsed project contract is narrower than the mockup:
 
@@ -158,6 +158,8 @@ When search hides the current selection, the Explorer and workspace retain it; c
 
 ### Phase 4 — Shared rendering path, embedded preview and split layouts
 
+**Progress: Implemented. Core regression tests verify the shared renderer returns the same rendered pages and assets used by export. MAUI build and platform WebView smoke tests remain unverified in this Linux environment.**
+
 **Work**
 
 - Extract or introduce a UI-independent page/course rendering service so preview and export use the same template, placeholder, navigation and asset behavior. Keep `CourseGenerator` and SCORM packaging behavior compatible.
@@ -167,12 +169,22 @@ When search hides the current selection, the Explorer and workspace retain it; c
 
 **Acceptance criteria**
 
-- Preview output is rendered by the same Core rendering path as exported courses and reflects the selected page and current valid project data.
-- Existing generated HTML/SCORM output remains unchanged for existing projects, verified by Core regression tests.
-- Relative styles, scripts, images, audio and video resolve in the embedded preview where the current template/media contract supports them; failure/missing media is reported without crashing the workspace.
-- Manual refresh works; valid edits refresh after debounce; invalid edits leave the last successful preview intact.
-- All three layout modes work, split is the default, panel resizing works, and the Phase 0-tested behavior works on both supported targets.
-- Preview navigation stays within the preview experience; opening externally is an explicit action.
+- [x] Preview uses the shared Core renderer and selects the current page with current valid project data.
+- [x] Existing generated page and asset outputs are preserved; Core regression tests compare shared renderer output with generated output.
+- [x] Existing export-supported relative stylesheet and JavaScript assets are copied into the controlled preview cache. The project schema has no media-path convention; project images/audio/video are not supported or guessed.
+- [x] Manual refresh and debounced valid-edit refresh are wired. Invalid edits and render failures leave the previous successful WebView source unchanged and surface status.
+- [x] JSON-only, preview-only and split modes are wired; split is the default and retains the resizable splitter. Desktop/tablet/mobile viewport widths and zoom controls are provided.
+- [x] Preview navigation is restricted to rendered course pages and synchronizes page selection. Opening externally is an explicit button action.
+- [ ] Windows and Mac Catalyst builds, WebView local-file permissions, viewport/zoom behavior and full UI interactions remain unverified on this Linux host.
+
+**Deviations and limitations**
+
+- No Phase 0 WebView feasibility spike was recorded before implementation. The preview uses MAUI `WebView` loading generated files from an app-owned cache directory, and a navigation allow-list confines in-WebView navigation to generated page files. Validate local-file behavior on both supported desktop platforms before release.
+- Viewport presets constrain the WebView's rendered width; they do not emulate mobile user-agent/device capabilities. Zoom uses the WebView document's CSS `zoom` property.
+- The current project contract does not define project media paths. Only existing export assets (the stylesheet, course runtime and root-level JavaScript assets) are supplied; project images, audio and video are not resolved.
+- Existing WebView and cache behavior is statically checked but cannot be platform-tested in this Linux environment.
+
+**Validation:** All 43 Core tests pass. A focused regression test compares every rendered page and shared asset from `CourseRenderService` with the corresponding generated output. XAML parses, handlers resolve, and named controls are unique. The MAUI app build is blocked by `NETSDK1147` (missing `maui-tizen` and `wasm-tools` workloads).
 
 **Dependencies:** Phases 0–3. The safe valid-edit signal from Phase 3 drives preview refresh; Phase 0's WebView spike gates the local preview strategy.
 
