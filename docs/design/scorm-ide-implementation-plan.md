@@ -2,7 +2,7 @@
 
 ## Purpose and constraints
 
-This plan maps the IDE requirements to the current SCORM Factory implementation. It was approved before implementation. Phase 1 is implemented; later phases have not started.
+This plan maps the IDE requirements to the current SCORM Factory implementation. It was approved before implementation. Phases 1–2 are implemented; later phases have not started.
 
 The work retains the existing .NET 11 and .NET MAUI targets, uses the project JSON file as the learning-content source of truth, keeps application preferences in local settings JSON, and introduces no database. Existing project files must remain readable and unknown JSON properties must survive edits and saves.
 
@@ -28,7 +28,7 @@ Reusable functionality:
 
 ## Current gaps and contract mismatches
 
-Phase 1 adds the shell, menus, toolbar, activity bar, resizable placeholder panes and status bar. The Project Explorer and Page List are not yet populated from project data; there are no document tabs, page editor, page settings, template catalog, embedded browser, project validation command or persistent workspace-layout preferences. New Project, Save/Save As and Reports remain disabled.
+Phases 1–2 add the shell, menus, toolbar, activity bar, resizable panes, status bar and project-backed navigation. There are no document tabs, page editor, page settings, template catalog, embedded browser, project validation command or persistent workspace-layout preferences. New Project, Save/Save As and Reports remain disabled.
 
 The parsed project contract is narrower than the mockup:
 
@@ -65,7 +65,7 @@ These are scope/contract decisions, not reasons to fabricate data. Until a compa
 
 ### Phase 1 — IDE shell, command routing and status foundation
 
-**Progress: Implemented; app build and desktop smoke test are blocked in this Linux environment because the required MAUI workloads/platform are unavailable.**
+**Progress: Implemented. The user reported that the application opens without errors and looks good on their machine; the platform and other workflows were not specified. Builds and desktop workflow smoke tests remain unverified in this Linux environment.**
 
 **Work**
 
@@ -96,6 +96,8 @@ These are scope/contract decisions, not reasons to fabricate data. Until a compa
 
 ### Phase 2 — Project Explorer and searchable Page List
 
+**Progress: Implemented; model and regression tests pass. Desktop build and navigation smoke tests remain outstanding because the required MAUI workloads/platform are unavailable in this Linux environment.**
+
 **Work**
 
 - Build a Project Explorer from the loaded `OpenProject` JSON/model, not hardcoded content. Show project name/settings, course and pages in their defined order.
@@ -105,11 +107,15 @@ These are scope/contract decisions, not reasons to fabricate data. Until a compa
 
 **Acceptance criteria**
 
-- Every page in a loaded project appears exactly once in the Explorer and Page List in JSON order; no sample or hardcoded pages appear.
-- Search filters the list without changing source order, and selecting a page from either view updates both selections.
-- Missing optional title/metadata is represented by a documented fallback or unavailable state, not invented content.
-- Chapter/module hierarchy is shown only if Phase 0 approved and the project contract actually represents it.
-- Project file-open and generator behavior remain unchanged.
+- [x] Navigation uses every parsed project page in JSON order; no sample or hardcoded pages are inserted. Desktop rendering remains unverified.
+- [x] Search filters by number, title, ID or template ID without changing source order; both views and the workspace share the selected page. Desktop interaction remains unverified.
+- [x] A non-blank `content.title` is displayed when present; otherwise the page ID is used. Page validation is **Not checked** and media availability **Unavailable**.
+- [x] No chapter/module hierarchy is fabricated for the flat schema.
+- [x] Existing project file-open and generator Core paths are unchanged; desktop workflow regression remains unverified.
+
+When search hides the current selection, the Explorer and workspace retain it; clearing search restores the list highlight. Selecting a filtered-out page in the Explorer clears the search. Changing the output folder retains the page selection. Page editing and document tabs remain Phase 3 work.
+
+**Validation:** All 36 Core and workspace/navigation tests pass. The MAUI app build is blocked here by missing workloads; XML well-formedness is checked, but it does not replace a Windows or Mac Catalyst build and smoke test.
 
 **Dependencies:** Phase 1; Phase 0's schema/title decision.
 

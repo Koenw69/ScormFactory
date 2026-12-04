@@ -11,16 +11,19 @@ public sealed class WorkspaceStateTests
     {
         var state = new WorkspaceState
         {
-            SelectedPageId = "page-one",
             HasUnsavedChanges = true,
             ErrorMessage = "Previous error"
         };
-        state.OpenDocuments.Add("page-one");
         var json = """
             {"schemaVersion":"1.0","course":{"title":"Course","identifier":"course","language":"en"},
              "pages":[{"id":"page-one","templateId":"text-page","content":{"body":"Text"}}]}
             """;
         var project = new OpenProject("course.json", CourseParser.Parse(json), json, null);
+        state.SetProject(project);
+        state.SelectPage("page-one");
+        state.OpenDocuments.Add("page-one");
+        state.HasUnsavedChanges = true;
+        state.ErrorMessage = "Previous error";
 
         state.SetProject(project);
 
@@ -34,12 +37,15 @@ public sealed class WorkspaceStateTests
     [Fact]
     public void ClosingProjectClearsProjectSpecificState()
     {
-        var state = new WorkspaceState
-        {
-            SelectedPageId = "page-one",
-            HasUnsavedChanges = true
-        };
+        var state = new WorkspaceState();
+        var json = """
+            {"schemaVersion":"1.0","course":{"title":"Course","identifier":"course","language":"en"},
+             "pages":[{"id":"page-one","templateId":"text-page","content":{"body":"Text"}}]}
+            """;
+        state.SetProject(new OpenProject("course.json", CourseParser.Parse(json), json, null));
+        state.SelectPage("page-one");
         state.OpenDocuments.Add("page-one");
+        state.HasUnsavedChanges = true;
 
         state.SetProject(null);
 

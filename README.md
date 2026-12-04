@@ -69,15 +69,25 @@ saved to that same file when changed, for example `"projectSettings": { "outputF
 Existing project JSON without this section remains supported.
 Generation still creates a new version folder beneath the selected project-specific output folder.
 
-## IDE shell (Phase 1)
+## IDE workspace (Phases 1–2)
 
 The app now opens in an IDE-style shell with File, Edit, Project, View, Tools and Help menus, a quick-action
 toolbar, activity bar, resizable workspace panels and a status bar. Existing project open/recent-project,
 output-folder, generation, SCORM ZIP and generated-output actions remain available through the shell.
 
-Project Explorer, Page List, JSON editing, embedded preview, validation, Save/Save As, Templates, Media,
-Components and Reports are later-phase work. Their controls are disabled or explicitly marked as planned;
-Phase 1 does not edit project pages or add project data.
+The Project Explorer shows the project, output setting, course and its flat list of pages. The Page List
+shows the same pages in course order and can be searched by page number, title, page ID or template ID.
+Selecting a page in either view updates the other view and the workspace selection. If a search hides the
+selected page, the selection remains in the Explorer; clearing the search restores its list highlight.
+Selecting a hidden page in the Explorer clears the search so that both views show the selection.
+
+Page titles come from non-blank `content.title` when present; otherwise the page ID is shown. Validation
+is shown as **Not checked** and media as **Unavailable**: the project-open parser is not a page validation
+or media availability check. The current schema has no chapters, so none are invented.
+
+JSON editing, embedded preview, validation, Save/Save As, Templates, Media, Components and Reports remain
+later-phase work. Their controls are disabled or explicitly marked as planned; navigation does not edit
+project pages or add project data.
 
 ## Running the two-page example
 
@@ -132,8 +142,8 @@ depends on that LMS.
 
 ## Implemented vs. verified
 
-- **Verified (Linux, .NET 11 SDK):** Core library and all 27 xUnit tests, including the Phase 1 workspace-state tests, pass using the Core test project command above.
-- **Implemented but NOT built or run:** the MAUI app and Phase 1 IDE shell, folder picker, macOS security-scoped bookmarks, entitlements,
-  file/folder opening on Windows and Mac Catalyst. The Linux environment is missing MAUI workloads (`maui-tizen` and `wasm-tools`),
-  so **no Windows or Mac Catalyst build/run testing was performed**.
+- **Verified (Linux, .NET 11 SDK):** Core library and all 36 xUnit tests, including workspace-state and project-navigation tests, pass using the Core test project command above.
+- **Phase 1 user check:** The user reported that the application opened without errors and looked good; the platform and other workflows were not specified.
+- **Phase 2 not yet built or run on desktop:** The Linux environment is missing MAUI workloads (`maui-tizen` and `wasm-tools`).
+  Windows and Mac Catalyst build and navigation smoke tests remain outstanding.
 - SCORM runtime lifecycle was exercised with a Node.js harness, but the package has not been validated in an LMS.
