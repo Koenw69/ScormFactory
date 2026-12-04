@@ -69,6 +69,16 @@ saved to that same file when changed, for example `"projectSettings": { "outputF
 Existing project JSON without this section remains supported.
 Generation still creates a new version folder beneath the selected project-specific output folder.
 
+## IDE shell (Phase 1)
+
+The app now opens in an IDE-style shell with File, Edit, Project, View, Tools and Help menus, a quick-action
+toolbar, activity bar, resizable workspace panels and a status bar. Existing project open/recent-project,
+output-folder, generation, SCORM ZIP and generated-output actions remain available through the shell.
+
+Project Explorer, Page List, JSON editing, embedded preview, validation, Save/Save As, Templates, Media,
+Components and Reports are later-phase work. Their controls are disabled or explicitly marked as planned;
+Phase 1 does not edit project pages or add project data.
+
 ## Running the two-page example
 
 1. Install the sample templates and set the template path (above), build and run the app.
@@ -122,8 +132,8 @@ depends on that LMS.
 
 ## Implemented vs. verified
 
-- **Verified (Linux, .NET 11 SDK):** Core library and its xUnit tests pass using the Core test project command above.
-- **Implemented but NOT built or run:** the MAUI app, folder picker, macOS security-scoped bookmarks, entitlements,
-  file/folder opening on Windows and Mac Catalyst. The MAUI workloads were not available in the authoring
-  environment, so **no Windows or macOS build/run testing was performed**. Expect to fix small compile issues on first build.
+- **Verified (Linux, .NET 11 SDK):** Core library and all 27 xUnit tests, including the Phase 1 workspace-state tests, pass using the Core test project command above.
+- **Implemented but NOT built or run:** the MAUI app and Phase 1 IDE shell, folder picker, macOS security-scoped bookmarks, entitlements,
+  file/folder opening on Windows and Mac Catalyst. The Linux environment is missing MAUI workloads (`maui-tizen` and `wasm-tools`),
+  so **no Windows or Mac Catalyst build/run testing was performed**.
 - SCORM runtime lifecycle was exercised with a Node.js harness, but the package has not been validated in an LMS.
