@@ -18,6 +18,10 @@ public partial class MainPage : ContentPage
     private double _sidebarWidth = 260;
     private double _leftPaneHeight = 280;
     private double _workspaceColumnWidth;
+    private bool _projectExpanded = true;
+    private bool _courseExpanded = true;
+    private bool _updatingPageList;
+    private bool _navigationReady;
 
     public MainPage(
         CourseGenerator generator, IFolderAccess folders, IFileOpener opener,
@@ -30,6 +34,8 @@ public partial class MainPage : ContentPage
         _templates = templates;
         _projects = projects;
         _projectAccess = projectAccess;
+        _navigationReady = true;
+        RefreshNavigation(resetSearch: true);
         Loaded += async (_, _) => await InitializeAsync();
     }
 
@@ -92,10 +98,13 @@ public partial class MainPage : ContentPage
         }
         _workspace.SetProject(project);
         _latestFolder = _latestIndex = null;
+        _projectExpanded = _courseExpanded = true;
+        RefreshNavigation(resetSearch: true);
         WorkspaceTitleLabel.Text = $"Workspace — {project.Name}";
         ProjectSummaryLabel.Text = $"{project.Name}{Environment.NewLine}{project.FilePath}";
         OutputFolderLabel.Text = $"Output folder: {project.OutputFolder ?? "(not selected)"}";
         ProjectStatusLabel.Text = project.Name;
+        UpdateCommandState();
         if (_projectAccess.Available)
         {
             ApplicationSettingsStore.RecordOpen(_projectAccess.Settings, project);
@@ -110,6 +119,7 @@ public partial class MainPage : ContentPage
     {
         _workspace.SetProject(null);
         _latestFolder = _latestIndex = null;
+        RefreshNavigation(resetSearch: true);
         WorkspaceTitleLabel.Text = "Workspace";
         ProjectSummaryLabel.Text = "No project open";
         OutputFolderLabel.Text = "Output folder: (not selected)";
@@ -144,13 +154,14 @@ public partial class MainPage : ContentPage
                 missing = true;
                 unavailableReason = ex.Message;
             }
-            var row = new HorizontalStackLayout { Spacing = 6 };
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitionCollection
+                { new ColumnDefinition { Width = GridLength.Star }, new ColumnDefinition { Width = GridLength.Auto } },
+                ColumnSpacing = 6 };
             var open = new Button
             {
                 Text = $"{recent.Name} — {recent.LastOpened.ToLocalTime():g}" +
                        (missing ? $" (unavailable: {unavailableReason})" : ""),
                 IsEnabled = !missing,
-                HorizontalOptions = LayoutOptions.FillAndExpand,
                 Command = new Command(async () =>
                 {
                     try { await LoadProjectAsync(recent.FilePath, remember: false); }
@@ -168,6 +179,7 @@ public partial class MainPage : ContentPage
                 })
             };
             row.Children.Add(open);
+            Grid.SetColumn(remove, 1);
             row.Children.Add(remove);
             RecentProjects.Children.Add(row);
         }
@@ -183,8 +195,9 @@ public partial class MainPage : ContentPage
             if (picked is null) return;
             ProjectStore.ValidateOutputFolder(picked);
             await _projectAccess.RememberAccessAsync(picked);
-            _workspace.SetProject(await _projects.SetOutputFolderAsync(project, picked));
+            _workspace.UpdateProject(await _projects.SetOutputFolderAsync(project, picked));
             OutputFolderLabel.Text = $"Output folder: {_workspace.CurrentProject!.OutputFolder}";
+            RefreshNavigation();
             SetStatus($"Project output folder saved: {picked}");
         }
         catch (Exception ex)
@@ -192,6 +205,113 @@ public partial class MainPage : ContentPage
             SetStatus($"Could not set or save the output folder: {ex.Message}", isError: true);
         }
         UpdateCommandState();
+    }
+
+    private void RefreshNavigation(bool resetSearch = false)
+    {
+        if (resetSearch)
+        {
+            _updatingPageList = true;
+            PageSearch.Text = string.Empty;
+            _updatingPageList = false;
+        }
+        PageSearch.IsEnabled = _workspace.Structure is not null;
+        RenderProjectTree();
+        RenderPageList();
+        RenderSelectedPage();
+    }
+
+    private void RenderProjectTree()
+    {
+        ProjectTree.Children.Clear();
+        var structure = _workspace.Structure;
+        if (structure is null)
+        {
+            ProjectTree.Children.Add(new Label { Text = "Open a project to see its structure.", FontSize = 12, TextColor = Colors.Gray });
+            return;
+        }
+
+        ProjectTree.Children.Add(TreeButton($"{(_projectExpanded ? "−" : "+")}  {structure.ProjectName}", 0,
+            () => { _projectExpanded = !_projectExpanded; RenderProjectTree(); }));
+        if (!_projectExpanded) return;
+
+        ProjectTree.Children.Add(new Label
+        {
+            Text = $"Project settings — Output: {structure.OutputFolder ?? "(not selected)"}",
+            Margin = new Thickness(18, 4, 0, 4), FontSize = 12, LineBreakMode = LineBreakMode.WordWrap
+        });
+        ProjectTree.Children.Add(TreeButton($"{(_courseExpanded ? "−" : "+")}  Course — {structure.CourseTitle}", 18,
+            () => { _courseExpanded = !_courseExpanded; RenderProjectTree(); }));
+        if (!_courseExpanded) return;
+
+        foreach (var page in structure.Pages)
+        {
+            var pageButton = TreeButton($"{page.Number}. {page.Title}", 36, () => SelectPage(page, fromTree: true));
+            if (page.Id == _workspace.SelectedPageId)
+                pageButton.BackgroundColor = Color.FromArgb("#D7E5FF");
+            ProjectTree.Children.Add(pageButton);
+        }
+    }
+
+    private static Button TreeButton(string text, double indent, Action clicked)
+    {
+        var button = new Button
+        {
+            Text = text, Margin = new Thickness(indent, 0, 0, 0),
+            Padding = new Thickness(6, 2), FontSize = 12,
+            BackgroundColor = Colors.Transparent, TextColor = Color.FromArgb("#182D50"),
+            HorizontalOptions = LayoutOptions.Fill, MinimumHeightRequest = 32
+        };
+        button.Clicked += (_, _) => clicked();
+        return button;
+    }
+
+    private void RenderPageList()
+    {
+        var structure = _workspace.Structure;
+        var pages = structure?.FilterPages(PageSearch.Text) ?? Array.Empty<ProjectPage>();
+        _updatingPageList = true;
+        try
+        {
+            PageList.ItemsSource = pages;
+            PageList.SelectedItem = pages.FirstOrDefault(page => page.Id == _workspace.SelectedPageId);
+        }
+        finally { _updatingPageList = false; }
+        PageListHeading.Text = structure is null ? "Page List" : $"Page List ({structure.Pages.Count})";
+        PageListEmpty.Text = structure is null ? "Open a project to see its pages."
+            : pages.Count == 0 ? "No pages match the search." : "";
+        PageListEmpty.IsVisible = structure is null || pages.Count == 0;
+    }
+
+    private void RenderSelectedPage()
+    {
+        var page = _workspace.Structure?.Pages.FirstOrDefault(item => item.Id == _workspace.SelectedPageId);
+        SelectedPageLabel.Text = page is null ? "No page selected"
+            : $"Selected page: {page.Number}. {page.Title} ({page.Id}) — Template: {page.TemplateId}";
+    }
+
+    private void SelectPage(ProjectPage page, bool fromTree)
+    {
+        _workspace.SelectPage(page.Id);
+        if (fromTree && !_workspace.Structure!.FilterPages(PageSearch.Text).Any(item => item.Id == page.Id))
+        {
+            _updatingPageList = true;
+            PageSearch.Text = string.Empty;
+            _updatingPageList = false;
+        }
+        _projectExpanded = _courseExpanded = true;
+        RefreshNavigation();
+    }
+
+    private void OnPageSearchChanged(object? sender, TextChangedEventArgs e)
+    {
+        if (_navigationReady && !_updatingPageList) RenderPageList();
+    }
+
+    private void OnPageListSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (!_updatingPageList && e.CurrentSelection.FirstOrDefault() is ProjectPage page)
+            SelectPage(page, fromTree: false);
     }
 
     private async void OnGenerate(object? sender, EventArgs e)

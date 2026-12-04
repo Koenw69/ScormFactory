@@ -77,12 +77,13 @@
 
             <Grid x:Name="LeftPanelGrid" Grid.Column="1" Padding="8" RowDefinitions="*,6,*,Auto" RowSpacing="8">
                 <Border Padding="0" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
-                    <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="4">
+                    <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="4">
                         <Label Text="Project Explorer" Padding="10,8" FontAttributes="Bold" BackgroundColor="#E8ECF6" />
-                        <Label Grid.Row="1" Text="Project structure will appear here in Phase 2."
-                               Padding="10,4" FontSize="11" TextColor="#667085" />
+                        <ScrollView Grid.Row="1">
+                            <VerticalStackLayout x:Name="ProjectTree" Padding="8,4" Spacing="2" />
+                        </ScrollView>
                         <Label Grid.Row="2" Text="Recent Projects" Padding="10,4" FontAttributes="Bold" FontSize="12" />
-                        <ScrollView Grid.Row="3" Padding="8,0">
+                        <ScrollView Grid.Row="3" Padding="8,0" HeightRequest="90">
                             <VerticalStackLayout x:Name="RecentProjects" Spacing="4" />
                         </ScrollView>
                     </Grid>
@@ -93,10 +94,45 @@
                     </BoxView.GestureRecognizers>
                 </BoxView>
                 <Border Grid.Row="2" Padding="0" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
-                    <Grid RowDefinitions="Auto,*">
-                        <Label Text="Page List" Padding="10,8" FontAttributes="Bold" BackgroundColor="#E8ECF6" />
-                        <Label Grid.Row="1" Text="Page search and details will be available in Phase 2."
-                               Padding="12" FontSize="12" TextColor="#667085" VerticalOptions="Center" />
+                    <Grid RowDefinitions="Auto,Auto,Auto,*">
+                        <Label x:Name="PageListHeading" Text="Page List" Padding="10,8" FontAttributes="Bold" BackgroundColor="#E8ECF6" />
+                        <SearchBar x:Name="PageSearch" Grid.Row="1" Placeholder="Search pages" IsEnabled="False"
+                                   TextChanged="OnPageSearchChanged" />
+                        <Label x:Name="PageListEmpty" Grid.Row="2" Text="Open a project to see its pages."
+                               Padding="10,4" FontSize="11" TextColor="#667085" />
+                        <Grid Grid.Row="3" RowDefinitions="Auto,*">
+                            <Grid ColumnDefinitions="28,2*,*,*,*" Padding="4" ColumnSpacing="4" BackgroundColor="#E8ECF6">
+                                <Label Text="#" FontAttributes="Bold" FontSize="10" />
+                                <Label Grid.Column="1" Text="Page title" FontAttributes="Bold" FontSize="10" />
+                                <Label Grid.Column="2" Text="Template ID" FontAttributes="Bold" FontSize="10" />
+                                <Label Grid.Column="3" Text="Validation" FontAttributes="Bold" FontSize="10" />
+                                <Label Grid.Column="4" Text="Media" FontAttributes="Bold" FontSize="10" />
+                            </Grid>
+                            <CollectionView x:Name="PageList" Grid.Row="1" SelectionMode="Single"
+                                            SelectionChanged="OnPageListSelectionChanged">
+                                <CollectionView.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnDefinitions="28,2*,*,*,*" Padding="4" ColumnSpacing="4">
+                                            <VisualStateManager.VisualStateGroups>
+                                                <VisualStateGroup Name="CommonStates">
+                                                    <VisualState Name="Normal" />
+                                                    <VisualState Name="Selected">
+                                                        <VisualState.Setters>
+                                                            <Setter Property="BackgroundColor" Value="#D7E5FF" />
+                                                        </VisualState.Setters>
+                                                    </VisualState>
+                                                </VisualStateGroup>
+                                            </VisualStateManager.VisualStateGroups>
+                                            <Label Text="{Binding Number}" FontSize="11" />
+                                            <Label Grid.Column="1" Text="{Binding Title}" FontSize="11" LineBreakMode="WordWrap" />
+                                            <Label Grid.Column="2" Text="{Binding TemplateId}" FontSize="11" LineBreakMode="WordWrap" />
+                                            <Label Grid.Column="3" Text="{Binding ValidationStatus}" FontSize="11" />
+                                            <Label Grid.Column="4" Text="{Binding MediaStatus}" FontSize="11" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </CollectionView.ItemTemplate>
+                            </CollectionView>
+                        </Grid>
                     </Grid>
                 </Border>
                 <Label x:Name="TemplateFolderLabel" Grid.Row="3" FontSize="10" TextColor="#667085" />
@@ -116,20 +152,22 @@
                 </Grid>
                 <Grid x:Name="EditorPreviewGrid" Grid.Row="1" ColumnDefinitions="*,6,*" ColumnSpacing="0">
                     <Border Padding="16" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
-                        <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="10">
+                        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" RowSpacing="10">
                             <Label Text="Editor Workspace" FontAttributes="Bold" FontSize="16" />
                             <Label Grid.Row="1" Text="Page tabs and JSON editing will be added in later phases."
                                    FontSize="13" TextColor="#667085" />
                             <Label x:Name="ProjectSummaryLabel" Grid.Row="2" Text="No project open"
                                    FontSize="13" LineBreakMode="WordWrap" />
-                            <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <Label x:Name="SelectedPageLabel" Grid.Row="3" Text="No page selected"
+                                   FontSize="13" LineBreakMode="WordWrap" />
+                            <Grid Grid.Row="4" ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                 <Label x:Name="OutputFolderLabel" Text="Output folder: (not selected)"
                                        FontSize="12" TextColor="#475467" VerticalOptions="Center"
                                        LineBreakMode="MiddleTruncation" />
                                 <Button x:Name="ChooseButton" Grid.Column="1" Text="Choose Output Folder"
                                         Clicked="OnChooseFolder" IsEnabled="False" />
                             </Grid>
-                            <Grid Grid.Row="4" RowDefinitions="Auto,*" RowSpacing="4">
+                            <Grid Grid.Row="5" RowDefinitions="Auto,*" RowSpacing="4">
                                 <Label Text="Status details (select text to copy)" FontSize="12" FontAttributes="Bold" />
                                 <Editor x:Name="StatusEditor" Grid.Row="1" IsReadOnly="True"
                                         MinimumHeightRequest="80" AutomationId="StatusEditor" />
