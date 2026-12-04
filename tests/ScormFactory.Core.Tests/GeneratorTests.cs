@@ -66,6 +66,22 @@ public sealed class GeneratorTests : IDisposable
     }
 
     [Fact]
+    public async Task TemplateCatalogReportsAvailabilityAndRequiredContentFields()
+    {
+        var catalog = new TemplateCatalog();
+        var info = await catalog.GetInfoAsync(_templates, "text-page");
+        var missing = await catalog.GetInfoAsync(_templates, "missing");
+
+        Assert.True(info.IsAvailable);
+        Assert.Contains("text-page", info.AvailableTemplateIds);
+        Assert.Contains("title", info.RequiredContentFields);
+        Assert.Contains("body", info.RequiredContentFields);
+        Assert.Null(info.Error);
+        Assert.False(missing.IsAvailable);
+        Assert.Contains("not available", missing.Error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task GeneratesTwoSeparatePagesWithLinks()
     {
         var r = await Gen(SampleJson());

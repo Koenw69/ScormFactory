@@ -119,6 +119,36 @@ public sealed class WorkspaceStateTests
     }
 
     [Fact]
+    public void PageAndCourseSettingsShareDirtyStateWithOpenDocuments()
+    {
+        var json = """
+            {"schemaVersion":"1.0","metadata":{"keep":true},
+             "course":{"title":"Before","identifier":"course","language":"en"},
+             "pages":[{"id":"one","templateId":"text-page","custom":"keep",
+               "content":{"title":"Old title","body":"Body"}}]}
+            """;
+        var projects = new ProjectStore();
+        var state = new WorkspaceState();
+        state.SetProject(new OpenProject("course.json", CourseParser.Parse(json), json, null));
+        var document = state.OpenPage(projects, "one");
+
+        state.UpdateCourseSettings(projects, "After", "new-course", "nl");
+        Assert.True(state.UpdatePageSettings(projects, "one", "new-template",
+            new Dictionary<string, string> { ["title"] = "New page title" }));
+
+        Assert.True(state.HasUnsavedChanges);
+        Assert.Equal("After", state.CurrentProject!.Course.Title);
+        Assert.Equal("New page title", state.CurrentProject.Course.Pages[0].Content["title"]);
+        Assert.Equal("new-template", state.CurrentProject.Course.Pages[0].TemplateId);
+        Assert.Contains("\"metadata\"", state.CurrentProject.Json);
+        Assert.Contains("\"custom\"", state.CurrentProject.Json);
+
+        state.MarkSaved(state.CurrentProject with { OriginalJson = state.CurrentProject.Json });
+        Assert.False(state.HasUnsavedChanges);
+        Assert.Equal(document.Text, document.SavedText);
+    }
+
+    [Fact]
     public void PageDocumentUndoRedoTracksEditsIndependently()
     {
         var first = new PageDocument("one", "original");

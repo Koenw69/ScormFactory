@@ -13,9 +13,11 @@ public partial class MainPage : ContentPage
     private readonly ProjectStore _projects;
     private readonly ProjectAccess _projectAccess;
     private readonly CourseRenderService _courseRenderer = new();
+    private readonly TemplateCatalog _templateCatalog = new();
     private readonly SemaphoreSlim _previewWriteGate = new(1, 1);
     private readonly List<string> _retiredPreviewDirectories = new();
     private readonly WorkspaceState _workspace = new();
+    private readonly Dictionary<string, Editor> _pageContentEditors = new(StringComparer.Ordinal);
     private CancellationTokenSource? _previewRefreshCancellation;
     private string? _templateFolder;
     private string? _latestIndex;
@@ -53,6 +55,7 @@ public partial class MainPage : ContentPage
         };
         SetWorkspaceMode("Split");
         RefreshNavigation(resetSearch: true);
+        RefreshCurrentInspectorView();
         Loaded += async (_, _) => await InitializeAsync();
     }
 
@@ -80,6 +83,7 @@ public partial class MainPage : ContentPage
             SetStatus($"Could not load application settings: {ex.Message}", isError: true);
         }
         if (template.Error is not null) SetStatus(template.Error, isError: true);
+        RefreshCurrentInspectorView();
         UpdateCommandState();
     }
 
@@ -133,6 +137,7 @@ public partial class MainPage : ContentPage
         ClearPreview();
         _projectExpanded = _courseExpanded = true;
         RefreshNavigation(resetSearch: true);
+        RefreshCurrentInspectorView();
         WorkspaceTitleLabel.Text = $"Workspace — {project.Name}";
         ProjectSummaryLabel.Text = $"{project.Name}{Environment.NewLine}{project.FilePath}";
         OutputFolderLabel.Text = $"Output folder: {project.OutputFolder ?? "(not selected)"}";
@@ -155,6 +160,7 @@ public partial class MainPage : ContentPage
         _latestFolder = _latestIndex = null;
         ClearPreview();
         RefreshNavigation(resetSearch: true);
+        RefreshCurrentInspectorView();
         WorkspaceTitleLabel.Text = "Workspace";
         ProjectSummaryLabel.Text = "No project open";
         OutputFolderLabel.Text = "Output folder: (not selected)";
@@ -235,6 +241,7 @@ public partial class MainPage : ContentPage
             _workspace.UpdateProject(await _projects.SetOutputFolderAsync(project, picked));
             OutputFolderLabel.Text = $"Output folder: {_workspace.CurrentProject!.OutputFolder}";
             RefreshNavigation();
+            RefreshCurrentInspectorView();
             SetStatus($"Project output folder saved: {picked}");
         }
         catch (Exception ex)
@@ -261,8 +268,23 @@ public partial class MainPage : ContentPage
         SetBusy(true);
         try
         {
-            _workspace.MarkSaved(await _projects.SaveAsync(project));
+            var savedProject = await _projects.SaveAsync(project);
+            _workspace.MarkSaved(savedProject);
             RefreshNavigation();
+            if (_projectAccess.Available &&
+                ApplicationSettingsStore.UpdateRecentProjectName(_projectAccess.Settings, savedProject))
+            {
+                try
+                {
+                    await _projectAccess.SaveAsync();
+                    await RefreshRecentProjectsAsync();
+                }
+                catch (Exception ex)
+                {
+                    SetStatus($"Project saved, but its recent-project name could not be updated: {ex.Message}", isError: true);
+                    return true;
+                }
+            }
             SetStatus($"Project saved: {_workspace.CurrentProject!.FilePath}");
             return true;
         }
@@ -315,6 +337,7 @@ public partial class MainPage : ContentPage
                 await RefreshRecentProjectsAsync();
             }
             RefreshNavigation();
+            RefreshCurrentInspectorView();
             SetStatus($"Project saved as: {savedProject.FilePath}");
         }
         catch (Exception ex)
@@ -328,7 +351,7 @@ public partial class MainPage : ContentPage
     {
         if (!_workspace.HasUnsavedChanges) return true;
         var choice = await DisplayActionSheet(
-            "This project has unsaved page changes. Save before continuing?",
+            "This project has unsaved page or project settings changes. Save before continuing?",
             "Cancel", null, "Save", "Discard");
         if (choice == "Save") return await SaveProjectAsync();
         return choice == "Discard";
@@ -347,6 +370,177 @@ public partial class MainPage : ContentPage
         RenderPageList();
         RenderDocumentTabs();
         RenderActiveDocument();
+        RefreshProjectHeader();
+    }
+
+    private void RefreshProjectHeader()
+    {
+        var project = _workspace.CurrentProject;
+        WorkspaceTitleLabel.Text = project is null ? "Workspace" : $"Workspace — {project.Name}";
+        ProjectSummaryLabel.Text = project is null
+            ? "No project open"
+            : $"{project.Name}{Environment.NewLine}{project.FilePath}";
+        OutputFolderLabel.Text = $"Output folder: {project?.OutputFolder ?? "(not selected)"}";
+    }
+
+    private void OnInspectorViewChanged(object? sender, EventArgs e)
+    {
+        var index = InspectorViewPicker.SelectedIndex;
+        PreviewContent.IsVisible = index == 0;
+        PageSettingsContent.IsVisible = index == 1;
+        TemplateInfoContent.IsVisible = index == 2;
+        ProjectSettingsContent.IsVisible = index == 3;
+        InspectorHeadingLabel.Text = index switch
+        {
+            1 => "Page Settings",
+            2 => "Template Info",
+            3 => "Project Settings",
+            _ => "Learner Preview"
+        };
+        if (_navigationReady) RefreshCurrentInspectorView();
+    }
+
+    private void RefreshCurrentInspectorView()
+    {
+        switch (InspectorViewPicker.SelectedIndex)
+        {
+            case 1:
+                RefreshPageSettings();
+                break;
+            case 2:
+                _ = RefreshTemplateInfoAsync();
+                break;
+            case 3:
+                RefreshProjectSettings();
+                break;
+        }
+    }
+
+    private void RefreshPageSettings()
+    {
+        _pageContentEditors.Clear();
+        PageContentSettings.Children.Clear();
+        var page = _workspace.CurrentProject?.Course.Pages
+            .FirstOrDefault(item => item.Id == _workspace.SelectedPageId);
+        PageIdSettingEntry.Text = page?.Id ?? "";
+        PageTemplateIdEntry.Text = page?.TemplateId ?? "";
+        if (page is null)
+        {
+            PageSettingsMessageLabel.Text = "Open a project and select a page to edit its settings.";
+        }
+        else
+        {
+            foreach (var (key, value) in page.Content.OrderBy(item => item.Key, StringComparer.Ordinal))
+            {
+                var editor = new Editor
+                {
+                    Text = value,
+                    FontFamily = "monospace",
+                    FontSize = 12,
+                    AutoSize = EditorAutoSizeOption.Disabled,
+                    HeightRequest = 88
+                };
+                _pageContentEditors.Add(key, editor);
+                PageContentSettings.Children.Add(new Label { Text = key, FontSize = 11 });
+                PageContentSettings.Children.Add(editor);
+            }
+            if (page.Content.Count == 0)
+                PageContentSettings.Children.Add(new Label { Text = "This page has no string content fields.", FontSize = 11 });
+            PageSettingsMessageLabel.Text = "Page ID is kept stable for open document tabs. Apply changes, then use Save.";
+        }
+        UpdateCommandState();
+    }
+
+    private async Task RefreshTemplateInfoAsync()
+    {
+        var page = _workspace.CurrentProject?.Course.Pages
+            .FirstOrDefault(item => item.Id == _workspace.SelectedPageId);
+        if (page is null)
+        {
+            TemplateInfoStatusLabel.Text = "Open a project and select a page to inspect its template.";
+            TemplateInfoIdLabel.Text = "";
+            TemplateInfoAvailabilityLabel.Text = "";
+            TemplateInfoPathLabel.Text = "";
+            TemplateRequiredFieldsLabel.Text = "";
+            TemplateCatalogListLabel.Text = "";
+            return;
+        }
+
+        var pageId = page.Id;
+        TemplateInfoStatusLabel.Text = "Reading template information...";
+        TemplateInfoIdLabel.Text = $"Template ID: {page.TemplateId}";
+        var info = await _templateCatalog.GetInfoAsync(_templateFolder, page.TemplateId);
+        var currentTemplateId = _workspace.CurrentProject?.Course.Pages
+            .FirstOrDefault(item => item.Id == pageId)?.TemplateId;
+        if (_workspace.SelectedPageId != pageId || currentTemplateId != page.TemplateId) return;
+        TemplateInfoAvailabilityLabel.Text = info.IsAvailable ? "HTML template file: Available" : "HTML template file: Unavailable";
+        TemplateInfoPathLabel.Text = info.FilePath ?? info.Error ?? "Template path unavailable.";
+        TemplateRequiredFieldsLabel.Text = info.IsAvailable && info.RequiredContentFields.Count > 0
+            ? string.Join(", ", info.RequiredContentFields)
+            : info.IsAvailable ? "No content placeholders found." : "Unavailable until the template can be read.";
+        TemplateCatalogListLabel.Text = info.AvailableTemplateIds.Count > 0
+            ? string.Join(", ", info.AvailableTemplateIds)
+            : "No template HTML files found.";
+        TemplateInfoStatusLabel.Text = info.Error ?? "Template information is based on the configured HTML file.";
+    }
+
+    private void RefreshProjectSettings()
+    {
+        var project = _workspace.CurrentProject;
+        CourseTitleSettingEntry.Text = project?.Course.Title ?? "";
+        CourseIdentifierSettingEntry.Text = project?.Course.Identifier ?? "";
+        CourseLanguageSettingEntry.Text = project?.Course.Language ?? "";
+        ProjectSettingsOutputFolderLabel.Text = project?.OutputFolder ?? "(not selected)";
+        ProjectSettingsMessageLabel.Text = project is null
+            ? "Open a project to edit its supported course settings."
+            : "Apply changes to update the in-memory project, then use Save.";
+        UpdateCommandState();
+    }
+
+    private void OnApplyPageSettings(object? sender, EventArgs e)
+    {
+        var pageId = _workspace.SelectedPageId;
+        if (pageId is null) return;
+        try
+        {
+            var content = _pageContentEditors.ToDictionary(
+                item => item.Key, item => item.Value.Text ?? "", StringComparer.Ordinal);
+            var valid = _workspace.UpdatePageSettings(
+                _projects, pageId, PageTemplateIdEntry.Text ?? "", content);
+            if (!valid)
+                throw new CourseValidationException(new[] { $"Page '{pageId}' settings are not valid." });
+            RefreshNavigation();
+            RefreshCurrentInspectorView();
+            HandlePreviewEdit(true);
+            SetStatus($"Page settings applied in memory for '{pageId}'. Save the project to persist them.");
+        }
+        catch (Exception ex)
+        {
+            PageSettingsMessageLabel.Text = $"Could not apply page settings: {ex.Message}";
+            SetStatus($"Could not apply page settings: {ex.Message}", isError: true);
+        }
+    }
+
+    private void OnApplyProjectSettings(object? sender, EventArgs e)
+    {
+        if (_workspace.CurrentProject is null) return;
+        try
+        {
+            _workspace.UpdateCourseSettings(
+                _projects,
+                CourseTitleSettingEntry.Text ?? "",
+                CourseIdentifierSettingEntry.Text ?? "",
+                CourseLanguageSettingEntry.Text ?? "");
+            RefreshNavigation();
+            RefreshCurrentInspectorView();
+            QueuePreviewRefresh();
+            SetStatus("Project settings applied in memory. Save the project to persist them.");
+        }
+        catch (Exception ex)
+        {
+            ProjectSettingsMessageLabel.Text = $"Could not apply project settings: {ex.Message}";
+            SetStatus($"Could not apply project settings: {ex.Message}", isError: true);
+        }
     }
 
     private void RenderProjectTree()
@@ -436,6 +630,7 @@ public partial class MainPage : ContentPage
                 {
                     _workspace.SelectDocument(document.PageId);
                     RefreshNavigation();
+                    RefreshCurrentInspectorView();
                     QueuePreviewRefresh();
                 })
             };
@@ -495,6 +690,7 @@ public partial class MainPage : ContentPage
         }
         _projectExpanded = _courseExpanded = true;
         RefreshNavigation();
+        RefreshCurrentInspectorView();
         QueuePreviewRefresh();
     }
 
@@ -510,6 +706,7 @@ public partial class MainPage : ContentPage
         }
         _workspace.CloseDocument(document.PageId);
         RefreshNavigation();
+        RefreshCurrentInspectorView();
         QueuePreviewRefresh();
     }
 
@@ -803,6 +1000,7 @@ public partial class MainPage : ContentPage
         {
             _workspace.OpenPage(_projects, pageId);
             RefreshNavigation();
+            RefreshCurrentInspectorView();
         }
     }
 
@@ -1037,6 +1235,7 @@ public partial class MainPage : ContentPage
     {
         var hasProject = _workspace.CurrentProject is not null;
         var hasDocument = _workspace.ActiveDocument is not null;
+        var hasSelectedPage = _workspace.SelectedPageId is not null;
         var canOpenPreview = _previewPagePath is not null &&
                              _previewRenderedPageId == _workspace.SelectedPageId;
         var canEdit = hasDocument && !_workspace.IsBusy;
@@ -1047,9 +1246,13 @@ public partial class MainPage : ContentPage
         var canGenerate = hasProject && _templateFolder is not null && !_workspace.IsBusy;
         OpenProjectButton.IsEnabled = OpenProjectMenuItem.IsEnabled = !_workspace.IsBusy;
         CloseProjectButton.IsEnabled = CloseProjectMenuItem.IsEnabled = hasProject && !_workspace.IsBusy;
-        ChooseButton.IsEnabled = ChooseFolderMenuItem.IsEnabled = hasProject && !_workspace.IsBusy;
         SaveButton.IsEnabled = SaveMenuItem.IsEnabled = hasProject && _workspace.HasUnsavedChanges && !_workspace.IsBusy;
         SaveAsButton.IsEnabled = SaveAsMenuItem.IsEnabled = hasProject && !_workspace.IsBusy;
+        ApplyPageSettingsButton.IsEnabled = hasProject && hasSelectedPage &&
+                                            _workspace.ActiveDocument?.ValidationError is null && !_workspace.IsBusy;
+        ApplyProjectSettingsButton.IsEnabled = hasProject && !_workspace.IsBusy;
+        ProjectSettingsChooseFolderButton.IsEnabled = ChooseFolderMenuItem.IsEnabled = ChooseButton.IsEnabled =
+            hasProject && !_workspace.IsBusy;
         UndoButton.IsEnabled = UndoMenuItem.IsEnabled = canEdit && _workspace.ActiveDocument!.CanUndo;
         RedoButton.IsEnabled = RedoMenuItem.IsEnabled = canEdit && _workspace.ActiveDocument!.CanRedo;
         CutMenuItem.IsEnabled = CopyMenuItem.IsEnabled = canEdit;

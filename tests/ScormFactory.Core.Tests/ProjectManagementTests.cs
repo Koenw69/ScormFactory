@@ -90,6 +90,62 @@ public sealed class ProjectManagementTests : IDisposable
     }
 
     [Fact]
+    public async Task SettingsUpdatesSaveSupportedFieldsAndPreserveUnknownData()
+    {
+        var path = Path.Combine(_root, "settings-edit.json");
+        var original = """
+            {
+              "schemaVersion": "1.0",
+              "metadata": { "keep": true },
+              "course": { "title": "Course", "identifier": "course", "language": "en", "customCourse": 17 },
+              "pages": [
+                { "id": "one", "templateId": "text-page", "customPage": "keep",
+                  "content": { "title": "Before", "body": "Body", "custom": "keep" } },
+                { "id": "two", "templateId": "text-page", "content": { "body": "Untouched" } }
+              ]
+            }
+            """;
+        await File.WriteAllTextAsync(path, original);
+        var project = await _projects.OpenAsync(path);
+
+        var pageEdited = _projects.UpdatePageSettings(project, "one", "new-template",
+            new Dictionary<string, string> { ["title"] = "After" });
+        var courseEdited = _projects.UpdateCourseSettings(pageEdited, "New title", "new-course", "nl-NL");
+        await _projects.SaveAsync(courseEdited);
+        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(path));
+        var root = document.RootElement;
+
+        Assert.Equal("New title", root.GetProperty("course").GetProperty("title").GetString());
+        Assert.Equal("new-course", root.GetProperty("course").GetProperty("identifier").GetString());
+        Assert.Equal("nl-NL", root.GetProperty("course").GetProperty("language").GetString());
+        Assert.Equal(17, root.GetProperty("course").GetProperty("customCourse").GetInt32());
+        Assert.True(root.GetProperty("metadata").GetProperty("keep").GetBoolean());
+        Assert.Equal("keep", root.GetProperty("pages")[0].GetProperty("customPage").GetString());
+        Assert.Equal("new-template", root.GetProperty("pages")[0].GetProperty("templateId").GetString());
+        Assert.Equal("After", root.GetProperty("pages")[0].GetProperty("content").GetProperty("title").GetString());
+        Assert.Equal("Body", root.GetProperty("pages")[0].GetProperty("content").GetProperty("body").GetString());
+        Assert.Equal("keep", root.GetProperty("pages")[0].GetProperty("content").GetProperty("custom").GetString());
+        Assert.Equal("Untouched", root.GetProperty("pages")[1].GetProperty("content").GetProperty("body").GetString());
+    }
+
+    [Fact]
+    public async Task SettingsUpdatesRejectInvalidValuesAndUnknownPageContentKeys()
+    {
+        var path = Path.Combine(_root, "invalid-settings-edit.json");
+        var original = ProjectJson("Course");
+        await File.WriteAllTextAsync(path, original);
+        var project = await _projects.OpenAsync(path);
+
+        Assert.Throws<CourseValidationException>(() =>
+            _projects.UpdateCourseSettings(project, "Course", "course", "not a language"));
+        Assert.Throws<ArgumentException>(() =>
+            _projects.UpdatePageSettings(project, "one", "text-page",
+                new Dictionary<string, string> { ["not-present"] = "value" }));
+        Assert.Equal(original, project.Json);
+        Assert.Equal(original, await File.ReadAllTextAsync(path));
+    }
+
+    [Fact]
     public async Task InvalidPageEditCannotReplaceModelOrWriteProject()
     {
         var path = Path.Combine(_root, "invalid-page-edit.json");
@@ -197,6 +253,22 @@ public sealed class ProjectManagementTests : IDisposable
         ApplicationSettingsStore.Remove(settings, firstPath);
         Assert.Single(settings.RecentProjects);
         Assert.Equal(secondPath, settings.RecentProjects[0].FilePath);
+    }
+
+    [Fact]
+    public void UpdatingRecentProjectNamePreservesItsLastOpenedTimestamp()
+    {
+        var path = Path.Combine(_root, "course.json");
+        var json = ProjectJson("Before");
+        var opened = new RecentProject("Before", path, DateTimeOffset.UtcNow.AddDays(-1));
+        var settings = new ApplicationSettings { RecentProjects = new List<RecentProject> { opened } };
+        var renamed = new OpenProject(path, CourseParser.Parse(ProjectJson("After")), ProjectJson("After"), null);
+
+        Assert.True(ApplicationSettingsStore.UpdateRecentProjectName(settings, renamed));
+        var updated = Assert.Single(settings.RecentProjects);
+        Assert.Equal("After", updated.Name);
+        Assert.Equal(opened.LastOpened, updated.LastOpened);
+        Assert.False(ApplicationSettingsStore.UpdateRecentProjectName(settings, renamed));
     }
 
     [Fact]
