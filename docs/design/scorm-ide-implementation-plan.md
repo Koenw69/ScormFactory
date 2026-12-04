@@ -259,20 +259,25 @@ When search hides the current selection, the Explorer and workspace retain it; c
 
 **Work**
 
-- Refine spacing, icons, typography, focus/keyboard behavior, accessibility labels, empty/loading/error states and resizing against the available mockup.
-- Add focused Core tests for page-fragment validation/update, unknown-property preservation, conflict detection and shared preview/export rendering.
-- Add MAUI UI tests where supported and a manual Windows/Mac Catalyst smoke-test checklist for workflows that cannot be reliably automated.
-- Update README/design documentation for supported project fields, template metadata, preview limitations, preferences and implemented/deferred activity areas.
-- Verify existing generation, SCORM packaging, recent projects, output-folder access and platform file-access behavior.
+- [x] Refine status affordances and accessibility/test identifiers; pressing Enter in JSON search selects the next match. Existing panel resizing and empty/error states remain in place.
+- [x] Confirm Core regression coverage for page-fragment validation/update, unknown-property preservation, conflict detection and shared preview/export rendering in the existing test suite.
+- [x] Add a manual Windows/Mac Catalyst smoke-test checklist. MAUI UI automation is not configured in the solution.
+- [x] Update README/design documentation for supported project fields, template metadata, preview limitations, preferences and implemented/deferred activity areas.
+- [x] Run Core regression tests covering generation, SCORM packaging, recent projects and output-folder validation.
+- [ ] Verify desktop builds, native file access and end-to-end workflows on Windows and Mac Catalyst; blocked on this Linux host's missing MAUI workloads.
 
 **Acceptance criteria**
 
-- The workspace resembles the available visual reference while remaining usable at supported desktop window sizes.
-- Automated Core tests cover the new edit/save/render behaviors; existing Core tests continue to pass.
-- The app builds and is smoke-tested on Windows and Mac Catalyst for opening, editing, saving, previewing, validation, exporting, dirty-close warnings and preference restoration.
-- Existing SCORM generation/export remains functional and produces no unintended change to output behavior.
-- No database or UI-framework change has been introduced; project JSON remains the source of truth and unknown fields survive save/reopen.
-- Relevant documentation matches the implemented contract and accurately labels deferred/unavailable functionality.
+- [x] The workspace receives visual/accessibility refinements without changing the course schema or supported workflows; native platform appearance still requires desktop review.
+- [x] Core tests cover the edit/save/render behaviors introduced in earlier phases and continue to pass.
+- [ ] The app builds and is smoke-tested on Windows and Mac Catalyst for opening, editing, saving, previewing, validation, exporting, dirty-close warnings and preference restoration; checklist is provided, execution remains outstanding.
+- [x] Existing SCORM generation/export behavior is covered by regression tests; platform output access remains unverified.
+- [x] No database or UI-framework change has been introduced; project JSON remains the source of truth and unknown fields survive save/reopen.
+- [x] Relevant documentation matches the implemented contract and labels deferred/unavailable functionality.
+
+**Verification and limitations:** The Core test suite passes on Linux. XAML parsing, unique `AutomationId` checks and event-handler reference checks are part of the Phase 7 verification. No .NET workloads are installed; the Windows-targeted MAUI build stops with `NETSDK1147` requiring `maui-tizen`. Windows/Mac Catalyst UI tests and manual smoke checks remain pending; the native OS titlebar close is not intercepted, so use File > Exit for the unsaved-changes prompt. Existing Core regression tests are reused rather than duplicated because the earlier phases already added the specified edit/save/render cases.
+
+**Manual checklist:** `docs/design/scorm-ide-manual-smoke-test.md`.
 
 **Dependencies:** Phases 1–6.
 

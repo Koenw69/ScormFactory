@@ -69,7 +69,7 @@ saved to that same file when changed, for example `"projectSettings": { "outputF
 Existing project JSON without this section remains supported.
 Generation still creates a new version folder beneath the selected project-specific output folder.
 
-## IDE workspace (Phases 1–6)
+## IDE workspace (Phases 1–7)
 
 The app now opens in an IDE-style shell with File, Edit, Project, View, Tools and Help menus, a quick-action
 toolbar, activity bar, resizable workspace panels and a status bar. Existing project open/recent-project,
@@ -94,8 +94,11 @@ Unsaved changes are indicated in tabs and the status bar. Closing a dirty docume
 File > Exit, offers Save, Discard or Cancel.
 
 The editor uses the built-in MAUI text editor with a numbered gutter, search, copy/paste and bounded undo/
-redo. Syntax coloring is not available in this control and is deferred until a compatible editor can be
-validated for both supported desktop targets. The native window close button is not intercepted yet.
+redo. Press Enter in the JSON search field to select the next match. Primary workspace controls have
+stable accessibility/test identifiers; the JSON search and editor expose accessibility hints. Validation
+and unsaved status is distinguished by text and color. Syntax coloring is not available in this control
+and is deferred until a compatible editor can be validated for both supported desktop targets. The native
+window close button is not intercepted yet.
 
 The embedded learner preview uses the same Core course renderer as export, with page navigation, explicit
 refresh, a short debounce after valid edits, desktop/tablet/mobile viewport widths, zoom, and an explicit
@@ -194,6 +197,6 @@ depends on that LMS.
 
 - **Verified (Linux, .NET 11 SDK):** Core library and all 52 xUnit tests, including per-page project validation, preference migration/persistence, settings preservation, template information, shared preview/export rendering, conflict detection and workspace state, pass using the Core test project command above.
 - **Phase 1 user check:** The user reported that the application opened without errors and looked good; the platform and other workflows were not specified.
-- **Phases 2–6 not yet built or run on desktop:** The Linux environment is missing MAUI workloads (`maui-tizen` and `wasm-tools`).
-  Windows and Mac Catalyst build and editor/save/preview/settings/validation workflow smoke tests remain outstanding.
+- **Phase 7:** Visual/accessibility refinements are in place and the Windows/Mac Catalyst manual smoke-test checklist is in `docs/design/scorm-ide-manual-smoke-test.md`.
+- **Desktop verification outstanding:** The Linux environment has no .NET workloads installed; the Windows-targeted app build stops with `NETSDK1147` requiring `maui-tizen`. Windows and Mac Catalyst builds and editor/save/preview/settings/validation workflow smoke tests have not been completed. No MAUI UI test project is currently configured.
 - SCORM runtime lifecycle was exercised with a Node.js harness, but the package has not been validated in an LMS.

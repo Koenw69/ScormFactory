@@ -1390,8 +1390,19 @@ public partial class MainPage : ContentPage
         ValidationStatusLabel.Text = invalidDocument is null
             ? $"Validation: {_validationStatus}"
             : $"Validation: invalid edit ({invalidDocument.PageId})";
+        ValidationStatusLabel.TextColor = invalidDocument is not null || _validationStatus is "Invalid" or "Failed"
+            ? Color.FromArgb("#B42318")
+            : _validationStatus switch
+            {
+                "Valid" => Color.FromArgb("#18794E"),
+                "Valid with warnings" => Color.FromArgb("#A15C00"),
+                _ => Color.FromArgb("#667085")
+            };
         MediaStatusLabel.Text = hasProject ? "Media: unavailable (not in schema)" : "Media: unavailable";
         UnsavedStatusLabel.Text = _workspace.HasUnsavedChanges ? "Unsaved" : "Saved";
+        UnsavedStatusLabel.TextColor = _workspace.HasUnsavedChanges
+            ? Color.FromArgb("#A15C00")
+            : Color.FromArgb("#667085");
         ExportButton.IsEnabled = GenerateMenuItem.IsEnabled = canGenerate;
         PreviewButton.IsEnabled = OpenPreviewButton.IsEnabled = canOpenPreview && !_workspace.IsBusy;
         PackageMenuItem.IsEnabled = !_workspace.IsBusy && _latestFolder is not null;
