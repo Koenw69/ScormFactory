@@ -43,6 +43,14 @@ public sealed class ApplicationSettingsStore
         settings.RecentProjects = settings.RecentProjects.OrderByDescending(p => p.LastOpened).ToList();
     }
 
+    public static bool UpdateRecentProjectName(ApplicationSettings settings, OpenProject project)
+    {
+        var index = settings.RecentProjects.FindIndex(p => PathComparer.Equals(p.FilePath, project.FilePath));
+        if (index < 0 || settings.RecentProjects[index].Name == project.Name) return false;
+        settings.RecentProjects[index] = settings.RecentProjects[index] with { Name = project.Name };
+        return true;
+    }
+
     public static void Remove(ApplicationSettings settings, string path) =>
         settings.RecentProjects.RemoveAll(p => PathComparer.Equals(p.FilePath, path));
 }

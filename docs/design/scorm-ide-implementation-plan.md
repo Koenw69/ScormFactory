@@ -2,7 +2,7 @@
 
 ## Purpose and constraints
 
-This plan maps the IDE requirements to the current SCORM Factory implementation. It was approved before implementation. Phases 1–4 are implemented with the editor syntax-coloring limitation recorded below; later phases have not started.
+This plan maps the IDE requirements to the current SCORM Factory implementation. It was approved before implementation. Phases 1–5 are implemented with the editor syntax-coloring limitation recorded below; later phases have not started.
 
 The work retains the existing .NET 11 and .NET MAUI targets, uses the project JSON file as the learning-content source of truth, keeps application preferences in local settings JSON, and introduces no database. Existing project files must remain readable and unknown JSON properties must survive edits and saves.
 
@@ -28,7 +28,7 @@ Reusable functionality:
 
 ## Current gaps and contract mismatches
 
-Phases 1–4 add the shell, menus, toolbar, activity bar, resizable panes, status bar, project-backed navigation, document tabs, safe page editing and an embedded learner preview. There are no page settings, template catalog, project validation command or persistent workspace-layout preferences. New Project and Reports remain disabled.
+Phases 1–5 add the shell, menus, toolbar, activity bar, resizable panes, status bar, project-backed navigation, document tabs, safe page editing, embedded learner preview, and basic page/template/project settings. There is no project validation command or persistent workspace-layout preferences. New Project and Reports remain disabled.
 
 The parsed project contract is narrower than the mockup:
 
@@ -192,6 +192,8 @@ When search hides the current selection, the Explorer and workspace retain it; c
 
 ### Phase 5 — Page settings, template information and project settings
 
+**Progress: Implemented. Supported values share the Phase 3 conflict-aware project save path; template availability and required content placeholders are read from configured template HTML. The MAUI app and settings UI remain unverified on desktop because this host lacks required workloads.**
+
 **Work**
 
 - Add Page Settings and Template Info views for the selected tab/page.
@@ -201,11 +203,22 @@ When search hides the current selection, the Explorer and workspace retain it; c
 
 **Acceptance criteria**
 
-- Page settings are bound to the selected page and save through the same safe, conflict-aware project save path as the JSON editor.
-- The output-folder field uses the existing picker/validation/persistence behavior.
-- Settings absent from the supported schema are visibly unavailable or disabled; editing one cannot silently add incompatible fields.
-- Template Info never fabricates descriptions, required/optional properties or validation rules; missing metadata is clearly indicated.
-- The template list reports file availability based on the configured template folder and handles an unconfigured/inaccessible folder clearly.
+- [x] Page settings are selected-page-bound and update only the template ID and existing string content fields; Save uses the same conflict-aware atomic project path as JSON edits.
+- [x] Page ID is displayed read-only to keep open document identity stable.
+- [x] Project settings edit the supported course title, identifier and language values; output-folder selection uses the existing picker and validation/save path.
+- [x] JSON-node updates retain unknown project/page/content values. No additional schema fields are introduced.
+- [x] Template Info shows template file availability, configured path, available template IDs, and content placeholders extracted from the actual HTML.
+- [x] Missing descriptions/metadata are explicitly identified; no template descriptions or validation rules are fabricated.
+- [ ] Windows and Mac Catalyst settings UI and output-folder workflow remain unverified in this Linux environment.
+
+**Deviations and limitations**
+
+- Page ID remains immutable in Page Settings for stable tab identity; the JSON editor also enforces this rule.
+- Page Settings edits existing content keys only. Adding/removing arbitrary content keys remains available through the JSON editor rather than this structured form.
+- No template description or broader metadata format exists in the repository. Required fields shown are the actual `{{content.name}}` placeholders found in the selected HTML template; they are not described as optionality or validation rules.
+- Course settings are applied to the in-memory project and then persisted through Save. Output-folder selection retains its pre-existing immediate persistence behavior after prompting to save any other unsaved work.
+
+**Validation:** All 48 tests pass, including unknown-property preservation, settings validation, page/course dirty-state composition, recent-project name updates, and template availability/placeholder discovery. XAML parses, event handlers resolve, and named controls are unique. The MAUI build remains blocked by missing workloads (`NETSDK1147`).
 
 **Dependencies:** Phases 0, 1, 3 and 4 (for selection, save path and final UI integration).
 

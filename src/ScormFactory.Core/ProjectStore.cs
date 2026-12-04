@@ -73,6 +73,41 @@ public sealed class ProjectStore
         return project with { Json = json, Course = CourseParser.Parse(json) };
     }
 
+    public OpenProject UpdatePageSettings(
+        OpenProject project, string pageId, string templateId, IReadOnlyDictionary<string, string> contentValues)
+    {
+        var root = JsonNode.Parse(project.Json)!.AsObject();
+        var pages = root["pages"]!.AsArray();
+        var page = pages.FirstOrDefault(item => item?["id"]?.GetValue<string>() == pageId)?.AsObject()
+            ?? throw new ArgumentException($"Page '{pageId}' does not exist in this project.", nameof(pageId));
+        var content = page["content"]!.AsObject();
+        var changed = page["templateId"]?.GetValue<string>() != templateId;
+        foreach (var (key, value) in contentValues)
+        {
+            if (!content.ContainsKey(key))
+                throw new ArgumentException($"Content field '{key}' does not exist on page '{pageId}'.", nameof(contentValues));
+            changed |= content[key]?.GetValue<string>() != value;
+        }
+        if (!changed) return project;
+        foreach (var (key, value) in contentValues)
+            content[key] = value;
+        page["templateId"] = templateId;
+        var json = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        return project with { Json = json, Course = CourseParser.Parse(json) };
+    }
+
+    public OpenProject UpdateCourseSettings(
+        OpenProject project, string title, string identifier, string language)
+    {
+        var root = JsonNode.Parse(project.Json)!.AsObject();
+        var course = root["course"]!.AsObject();
+        course["title"] = title;
+        course["identifier"] = identifier;
+        course["language"] = language;
+        var json = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        return project with { Json = json, Course = CourseParser.Parse(json) };
+    }
+
     public async Task<OpenProject> SaveAsync(OpenProject project)
     {
         CourseParser.Parse(project.Json);

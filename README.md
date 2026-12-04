@@ -69,7 +69,7 @@ saved to that same file when changed, for example `"projectSettings": { "outputF
 Existing project JSON without this section remains supported.
 Generation still creates a new version folder beneath the selected project-specific output folder.
 
-## IDE workspace (Phases 1–4)
+## IDE workspace (Phases 1–5)
 
 The app now opens in an IDE-style shell with File, Edit, Project, View, Tools and Help menus, a quick-action
 toolbar, activity bar, resizable workspace panels and a status bar. Existing project open/recent-project,
@@ -109,8 +109,19 @@ contract. The project schema does not define project media paths, so project ima
 resolved by the preview. The WebView's local-file behavior and viewport/zoom controls still need Windows
 and Mac Catalyst verification.
 
-Validation commands, Templates, Media, Components and Reports remain later-phase work. Their controls
-remain disabled or explicitly marked as planned.
+The Inspector also provides **Page Settings**, **Template Info**, and **Project Settings**. Page Settings
+edits the selected page's template ID and existing string content fields; its page ID is read-only while
+document tabs use it as stable identity. Project Settings edits the existing course title, identifier and
+language fields. Apply updates the in-memory project; **Save** persists through the same conflict-aware
+atomic save path. The output folder continues to use the existing validated folder picker.
+
+Template Info reports whether the selected template HTML file is available, lists available template IDs,
+and extracts required `{{content.name}}` placeholders from that file. No descriptions, metadata or
+validation rules are fabricated when none are supplied. Settings absent from the current schema remain
+unavailable; unknown JSON properties are preserved.
+
+Project validation commands, full template management, Media, Components and Reports remain later-phase
+work. Their controls remain disabled or explicitly marked as planned.
 
 ## Running the two-page example
 
@@ -168,8 +179,8 @@ depends on that LMS.
 
 ## Implemented vs. verified
 
-- **Verified (Linux, .NET 11 SDK):** Core library and all 43 xUnit tests, including shared preview/export rendering, page-fragment save, conflict detection, workspace state and project navigation, pass using the Core test project command above.
+- **Verified (Linux, .NET 11 SDK):** Core library and all 48 xUnit tests, including settings preservation, recent-project name updates, template catalog information, shared preview/export rendering, page-fragment save, conflict detection, workspace state and project navigation, pass using the Core test project command above.
 - **Phase 1 user check:** The user reported that the application opened without errors and looked good; the platform and other workflows were not specified.
-- **Phases 2–4 not yet built or run on desktop:** The Linux environment is missing MAUI workloads (`maui-tizen` and `wasm-tools`).
-  Windows and Mac Catalyst build and editor/save/preview workflow smoke tests remain outstanding.
+- **Phases 2–5 not yet built or run on desktop:** The Linux environment is missing MAUI workloads (`maui-tizen` and `wasm-tools`).
+  Windows and Mac Catalyst build and editor/save/preview/settings workflow smoke tests remain outstanding.
 - SCORM runtime lifecycle was exercised with a Node.js harness, but the package has not been validated in an LMS.

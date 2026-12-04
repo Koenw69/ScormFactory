@@ -5,6 +5,8 @@ namespace ScormFactory.App;
 public sealed class WorkspaceState
 {
     private OpenProject? _savedProject;
+    private (string Title, string Identifier, string Language)? _courseSettings;
+    private bool _courseSettingsDirty;
     private readonly Dictionary<string, PageDocument> _documents = new(StringComparer.Ordinal);
 
     public OpenProject? CurrentProject { get; private set; }
@@ -22,6 +24,10 @@ public sealed class WorkspaceState
     {
         CurrentProject = project;
         _savedProject = project;
+        _courseSettings = project is null
+            ? null
+            : (project.Course.Title, project.Course.Identifier, project.Course.Language);
+        _courseSettingsDirty = false;
         Structure = project is null ? null : new ProjectStructure(project);
         SelectedPageId = null;
         _documents.Clear();
@@ -36,6 +42,8 @@ public sealed class WorkspaceState
             throw new InvalidOperationException("Only the current project can be updated.");
         CurrentProject = project;
         _savedProject = project;
+        _courseSettings = (project.Course.Title, project.Course.Identifier, project.Course.Language);
+        _courseSettingsDirty = false;
         Structure = new ProjectStructure(project);
         if (SelectedPageId is not null && !Structure.Pages.Any(page => page.Id == SelectedPageId))
             CloseDocument(SelectedPageId);
@@ -97,11 +105,44 @@ public sealed class WorkspaceState
         SelectPage(pageId);
     }
 
+    public bool UpdatePageSettings(
+        ProjectStore projects, string pageId, string templateId, IReadOnlyDictionary<string, string> contentValues)
+    {
+        if (CurrentProject is null)
+            throw new InvalidOperationException("Open a project before changing page settings.");
+        var document = _documents.TryGetValue(pageId, out var openDocument)
+            ? openDocument
+            : OpenPage(projects, pageId);
+        if (document.ValidationError is not null)
+            throw new InvalidOperationException($"Page '{pageId}' has invalid JSON. Correct it before applying page settings.");
+
+        var updatedProject = projects.UpdatePageSettings(CurrentProject, pageId, templateId, contentValues);
+        var updatedText = projects.GetPageJson(updatedProject, pageId);
+        document.RecordEdit(document.Text, updatedText);
+        return UpdateDocument(projects, document, updatedText);
+    }
+
+    public void UpdateCourseSettings(ProjectStore projects, string title, string identifier, string language)
+    {
+        if (CurrentProject is null || _savedProject is null)
+            throw new InvalidOperationException("Open a project before changing project settings.");
+        _ = projects.UpdateCourseSettings(CurrentProject, title, identifier, language);
+        _courseSettings = (title, identifier, language);
+        _courseSettingsDirty =
+            title != _savedProject.Course.Title ||
+            identifier != _savedProject.Course.Identifier ||
+            language != _savedProject.Course.Language;
+        RebuildCurrentProject(projects);
+        UpdateDirtyState();
+    }
+
     public void MarkSaved(OpenProject project)
     {
         if (CurrentProject is null || !string.Equals(CurrentProject.FilePath, project.FilePath, StringComparison.Ordinal))
             throw new InvalidOperationException("Only the current project can be marked saved.");
         CurrentProject = _savedProject = project;
+        _courseSettings = (project.Course.Title, project.Course.Identifier, project.Course.Language);
+        _courseSettingsDirty = false;
         Structure = new ProjectStructure(project);
         foreach (var document in _documents.Values) document.MarkSaved();
         UpdateDirtyState();
@@ -110,6 +151,8 @@ public sealed class WorkspaceState
     public void RebindSavedProject(OpenProject project)
     {
         CurrentProject = _savedProject = project;
+        _courseSettings = (project.Course.Title, project.Course.Identifier, project.Course.Language);
+        _courseSettingsDirty = false;
         Structure = new ProjectStructure(project);
         foreach (var document in _documents.Values) document.MarkSaved();
         UpdateDirtyState();
@@ -119,6 +162,8 @@ public sealed class WorkspaceState
     {
         if (_savedProject is null) return;
         var project = _savedProject;
+        if (_courseSettingsDirty && _courseSettings is { } settings)
+            project = projects.UpdateCourseSettings(project, settings.Title, settings.Identifier, settings.Language);
         foreach (var document in _documents.Values.Where(item => item.LastValidText != item.SavedText))
             project = projects.UpdatePage(project, document.PageId, document.LastValidText);
         CurrentProject = project;
@@ -126,7 +171,8 @@ public sealed class WorkspaceState
     }
 
     private void UpdateDirtyState() =>
-        HasUnsavedChanges = _documents.Values.Any(document => document.IsDirty || document.ValidationError is not null);
+        HasUnsavedChanges = _courseSettingsDirty ||
+                            _documents.Values.Any(document => document.IsDirty || document.ValidationError is not null);
 
     public void SelectPage(string? pageId)
     {

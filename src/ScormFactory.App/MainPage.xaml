@@ -209,41 +209,108 @@
                             </BoxView.GestureRecognizers>
                         </BoxView>
                         <Border x:Name="PreviewPane" Grid.Column="2" Padding="8" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
-                            <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="5">
-                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
-                                    <Label Text="Learner Preview" FontAttributes="Bold" FontSize="16" VerticalOptions="Center" />
-                                    <Button Grid.Column="1" Text="Refresh" Clicked="OnRefreshPreview" />
-                                    <Button x:Name="OpenPreviewButton" Grid.Column="2" Text="Open in Browser"
-                                            Clicked="OnOpenPreviewExternally" IsEnabled="False" />
-                                </Grid>
-                                <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,*" ColumnSpacing="5">
-                                    <Label Text="Viewport" VerticalOptions="Center" FontSize="11" />
-                                    <Picker x:Name="ViewportPicker" Grid.Column="1" Title="Viewport" SelectedIndex="0"
-                                            SelectedIndexChanged="OnViewportChanged" FontSize="11">
+                            <Grid RowDefinitions="Auto,*" RowSpacing="6">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                    <Label x:Name="InspectorHeadingLabel" Text="Learner Preview"
+                                           FontAttributes="Bold" FontSize="16" VerticalOptions="Center" />
+                                    <Picker x:Name="InspectorViewPicker" Grid.Column="1" Title="Workspace view"
+                                            SelectedIndex="0" SelectedIndexChanged="OnInspectorViewChanged" FontSize="11">
                                         <Picker.Items>
-                                            <x:String>Desktop</x:String>
-                                            <x:String>Tablet</x:String>
-                                            <x:String>Mobile</x:String>
-                                        </Picker.Items>
-                                    </Picker>
-                                    <Label Grid.Column="2" Text="Zoom" VerticalOptions="Center" FontSize="11" />
-                                    <Picker x:Name="ZoomPicker" Grid.Column="3" Title="Zoom" SelectedIndex="2"
-                                            SelectedIndexChanged="OnZoomChanged" FontSize="11">
-                                        <Picker.Items>
-                                            <x:String>75%</x:String>
-                                            <x:String>90%</x:String>
-                                            <x:String>100%</x:String>
-                                            <x:String>110%</x:String>
-                                            <x:String>125%</x:String>
+                                            <x:String>Preview</x:String>
+                                            <x:String>Page Settings</x:String>
+                                            <x:String>Template Info</x:String>
+                                            <x:String>Project Settings</x:String>
                                         </Picker.Items>
                                     </Picker>
                                 </Grid>
-                                <Label x:Name="PreviewStatusLabel" Grid.Row="2" Text="Open a project and select a page to preview."
-                                       FontSize="11" TextColor="#667085" LineBreakMode="WordWrap" />
-                                <ScrollView Grid.Row="3" Orientation="Horizontal" HorizontalOptions="Fill">
-                                    <WebView x:Name="CoursePreview" Navigating="OnPreviewNavigating" Navigated="OnPreviewNavigated"
-                                             HorizontalOptions="Fill" VerticalOptions="Fill" />
-                                </ScrollView>
+                                <Grid Grid.Row="1">
+                                    <Grid x:Name="PreviewContent" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="5">
+                                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
+                                            <Label Text="Learner Preview" FontAttributes="Bold" FontSize="16" VerticalOptions="Center" />
+                                            <Button Grid.Column="1" Text="Refresh" Clicked="OnRefreshPreview" />
+                                            <Button x:Name="OpenPreviewButton" Grid.Column="2" Text="Open in Browser"
+                                                    Clicked="OnOpenPreviewExternally" IsEnabled="False" />
+                                        </Grid>
+                                        <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,*" ColumnSpacing="5">
+                                            <Label Text="Viewport" VerticalOptions="Center" FontSize="11" />
+                                            <Picker x:Name="ViewportPicker" Grid.Column="1" Title="Viewport" SelectedIndex="0"
+                                                    SelectedIndexChanged="OnViewportChanged" FontSize="11">
+                                                <Picker.Items>
+                                                    <x:String>Desktop</x:String>
+                                                    <x:String>Tablet</x:String>
+                                                    <x:String>Mobile</x:String>
+                                                </Picker.Items>
+                                            </Picker>
+                                            <Label Grid.Column="2" Text="Zoom" VerticalOptions="Center" FontSize="11" />
+                                            <Picker x:Name="ZoomPicker" Grid.Column="3" Title="Zoom" SelectedIndex="2"
+                                                    SelectedIndexChanged="OnZoomChanged" FontSize="11">
+                                                <Picker.Items>
+                                                    <x:String>75%</x:String>
+                                                    <x:String>90%</x:String>
+                                                    <x:String>100%</x:String>
+                                                    <x:String>110%</x:String>
+                                                    <x:String>125%</x:String>
+                                                </Picker.Items>
+                                            </Picker>
+                                        </Grid>
+                                        <Label x:Name="PreviewStatusLabel" Grid.Row="2" Text="Open a project and select a page to preview."
+                                               FontSize="11" TextColor="#667085" LineBreakMode="WordWrap" />
+                                        <ScrollView Grid.Row="3" Orientation="Horizontal" HorizontalOptions="Fill">
+                                            <WebView x:Name="CoursePreview" Navigating="OnPreviewNavigating" Navigated="OnPreviewNavigated"
+                                                     HorizontalOptions="Fill" VerticalOptions="Fill" />
+                                        </ScrollView>
+                                    </Grid>
+                                    <ScrollView x:Name="PageSettingsContent" IsVisible="False">
+                                        <VerticalStackLayout Spacing="8">
+                                            <Label Text="Fields supported by the current page schema." FontSize="11" TextColor="#667085" />
+                                            <Label Text="Page ID (stable while a document tab is open)" FontSize="11" />
+                                            <Entry x:Name="PageIdSettingEntry" IsReadOnly="True" />
+                                            <Label Text="Template ID" FontSize="11" />
+                                            <Entry x:Name="PageTemplateIdEntry" Placeholder="Template ID" />
+                                            <Label Text="String content fields" FontSize="11" FontAttributes="Bold" />
+                                            <VerticalStackLayout x:Name="PageContentSettings" Spacing="6" />
+                                            <Button x:Name="ApplyPageSettingsButton" Text="Apply Page Settings"
+                                                    Clicked="OnApplyPageSettings" IsEnabled="False" />
+                                            <Label x:Name="PageSettingsMessageLabel" FontSize="11" TextColor="#667085"
+                                                   LineBreakMode="WordWrap" />
+                                        </VerticalStackLayout>
+                                    </ScrollView>
+                                    <ScrollView x:Name="TemplateInfoContent" IsVisible="False">
+                                        <VerticalStackLayout Spacing="8">
+                                            <Label Text="Template details are read from files; no descriptions or rules are assumed."
+                                                   FontSize="11" TextColor="#667085" />
+                                            <Label x:Name="TemplateInfoStatusLabel" FontSize="12" LineBreakMode="WordWrap" />
+                                            <Label x:Name="TemplateInfoIdLabel" FontAttributes="Bold" FontSize="14" />
+                                            <Label x:Name="TemplateInfoAvailabilityLabel" FontSize="12" />
+                                            <Label x:Name="TemplateInfoPathLabel" FontSize="11" LineBreakMode="CharacterWrap" />
+                                            <Label Text="Required content placeholders (from template HTML)" FontSize="11" FontAttributes="Bold" />
+                                            <Label x:Name="TemplateRequiredFieldsLabel" FontSize="12" LineBreakMode="WordWrap" />
+                                            <Label Text="Available template files" FontSize="11" FontAttributes="Bold" />
+                                            <Label x:Name="TemplateCatalogListLabel" FontSize="12" LineBreakMode="WordWrap" />
+                                            <Label Text="No template descriptions or additional metadata are currently supplied."
+                                                   FontSize="11" TextColor="#667085" LineBreakMode="WordWrap" />
+                                        </VerticalStackLayout>
+                                    </ScrollView>
+                                    <ScrollView x:Name="ProjectSettingsContent" IsVisible="False">
+                                        <VerticalStackLayout Spacing="8">
+                                            <Label Text="Course fields supported by this project format." FontSize="11" TextColor="#667085" />
+                                            <Label Text="Course title" FontSize="11" />
+                                            <Entry x:Name="CourseTitleSettingEntry" />
+                                            <Label Text="Course identifier" FontSize="11" />
+                                            <Entry x:Name="CourseIdentifierSettingEntry" />
+                                            <Label Text="Language tag" FontSize="11" />
+                                            <Entry x:Name="CourseLanguageSettingEntry" />
+                                            <Button x:Name="ApplyProjectSettingsButton" Text="Apply Project Settings"
+                                                    Clicked="OnApplyProjectSettings" IsEnabled="False" />
+                                            <Label x:Name="ProjectSettingsMessageLabel" FontSize="11" TextColor="#667085"
+                                                   LineBreakMode="WordWrap" />
+                                            <Label Text="Output folder" FontSize="11" FontAttributes="Bold" />
+                                            <Label x:Name="ProjectSettingsOutputFolderLabel" FontSize="11" LineBreakMode="CharacterWrap" />
+                                            <Button x:Name="ProjectSettingsChooseFolderButton" Text="Choose Output Folder"
+                                                    Clicked="OnChooseFolder" IsEnabled="False" />
+                                        </VerticalStackLayout>
+                                    </ScrollView>
+                                </Grid>
                             </Grid>
                         </Border>
                     </Grid>
