@@ -28,13 +28,16 @@ public sealed class VersionedRenderingTests : IDisposable
 
     public void Dispose() => Directory.Delete(_root, true);
 
-    private static string Project(string content) => """
+    private static string Project(string content, string templateId = "INF-01") => """
         {"schemaVersion":"1.1","course":{"title":"Course","identifier":"course","language":"en"},
-         "pages":[{"id":"one","templateId":"INF-01","templateVersion":"1.0.0","content":CONTENT}]}
-        """.Replace("CONTENT", content, StringComparison.Ordinal);
+         "pages":[{"id":"one","templateId":"TEMPLATE","templateVersion":"1.0.0","content":CONTENT}]}
+        """.Replace("CONTENT", content, StringComparison.Ordinal)
+          .Replace("TEMPLATE", templateId, StringComparison.Ordinal);
 
     private string Fixture(string file) => File.ReadAllText(Path.Combine(
         _library, "templates", "INF-01", "1.0.0", file));
+    private string Fixture(string templateId, string file) => File.ReadAllText(Path.Combine(
+        _library, "templates", templateId, "1.0.0", file));
 
     [Theory]
     [InlineData("examples/standard.json")]
@@ -65,6 +68,206 @@ public sealed class VersionedRenderingTests : IDisposable
         Assert.NotNull(archive.GetEntry("imsmanifest.xml"));
         Assert.NotNull(archive.GetEntry("course.js"));
         Assert.NotNull(archive.GetEntry("theme.css"));
+    }
+
+    [Theory]
+    [InlineData("INF-02", "examples/standard.json")]
+    [InlineData("INF-02", "examples/minimal.json")]
+    [InlineData("INF-02", "examples/extensive.json")]
+    [InlineData("INF-14", "examples/standard.json")]
+    [InlineData("INF-14", "examples/minimal.json")]
+    [InlineData("INF-14", "examples/extensive.json")]
+    public async Task PhaseThreeTemplatesRenderExamplesWithReusableComponents(string templateId, string fixture)
+    {
+        var sourceFolder = Path.Combine(_library, "templates", templateId, "1.0.0");
+        var result = await new CourseRenderService().RenderAsync(
+            Project(Fixture(templateId, fixture), templateId), _library, projectFolder: sourceFolder);
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("<h1>", result.Pages[0].Html);
+        Assert.Contains("shared.css", result.Pages[0].Html);
+        Assert.True(result.LibraryVersion!.Packages.ContainsKey($"template/{templateId}/1.0.0"));
+        if (templateId == "INF-02")
+        {
+            Assert.Contains("<figure", result.Pages[0].Html);
+            Assert.Contains("media-", result.Pages[0].Html);
+            Assert.Contains(result.Assets.Keys, name => name.StartsWith("media-", StringComparison.Ordinal));
+            Assert.True(result.LibraryVersion.Packages.ContainsKey("component/image/1.0.0"));
+        }
+        else
+        {
+            Assert.Contains("<ol class=\"process-steps\">", result.Pages[0].Html);
+            Assert.Contains("<li>", result.Pages[0].Html);
+            Assert.True(result.LibraryVersion.Packages.ContainsKey("component/steps/1.0.0"));
+        }
+    }
+
+    [Fact]
+    public async Task ComponentEditsAreReloadedWithoutRecompilingTheApplication()
+    {
+        var renderer = new CourseRenderService();
+        var json = Project(Fixture("INF-14", "examples/minimal.json"), "INF-14");
+        var library = Path.Combine(_library, "templates", "INF-14", "1.0.0");
+        var first = await renderer.RenderAsync(json, _library, projectFolder: library);
+        Assert.True(first.Success, string.Join("; ", first.Errors));
+        File.AppendAllText(Path.Combine(_library, "components/steps/1.0.0/steps.sbn"), "\n<p>Component updated</p>");
+        var second = await renderer.RenderAsync(json, _library, projectFolder: library);
+        Assert.True(second.Success, string.Join("; ", second.Errors));
+        Assert.DoesNotContain("Component updated", first.Pages[0].Html);
+        Assert.Contains("Component updated", second.Pages[0].Html);
+    }
+
+    [Fact]
+    public async Task ComponentsCanRenderExactTransitiveDependencies()
+    {
+        var imageMetadataPath = Path.Combine(_library, "components/image/1.0.0/metadata.json");
+        var metadata = JsonNode.Parse(await File.ReadAllTextAsync(imageMetadataPath))!.AsObject();
+        metadata["dependencies"] = new JsonArray
+        {
+            new JsonObject { ["kind"] = "component", ["id"] = "steps", ["version"] = "1.0.0" }
+        };
+        await File.WriteAllTextAsync(imageMetadataPath, metadata.ToJsonString());
+
+        var imageSchemaPath = Path.Combine(_library, "components/image/1.0.0/schema.json");
+        var imageSchema = JsonNode.Parse(await File.ReadAllTextAsync(imageSchemaPath))!.AsObject();
+        imageSchema["properties"]!["steps"] = JsonNode.Parse("""
+            {"type":"array","minItems":1,"items":{"type":"object","required":["title","body"],
+             "properties":{"title":{"type":"string","minLength":1,"pattern":"\\S"},
+             "body":{"type":"string","minLength":1,"pattern":"\\S"}},"additionalProperties":false}}
+            """);
+        await File.WriteAllTextAsync(imageSchemaPath, imageSchema.ToJsonString());
+
+        var pageSchemaPath = Path.Combine(_library, "templates/INF-02/1.0.0/schema.json");
+        var pageSchema = JsonNode.Parse(await File.ReadAllTextAsync(pageSchemaPath))!.AsObject();
+        pageSchema["properties"]!["image"]!["properties"]!["steps"] = imageSchema["properties"]!["steps"]!.DeepClone();
+        await File.WriteAllTextAsync(pageSchemaPath, pageSchema.ToJsonString());
+
+        var examplePath = Path.Combine(_library, "components/image/1.0.0/example.json");
+        var example = JsonNode.Parse(await File.ReadAllTextAsync(examplePath))!.AsObject();
+        example["steps"] = new JsonArray(new JsonObject { ["title"] = "Nested", ["body"] = "Rendered by a child." });
+        await File.WriteAllTextAsync(examplePath, example.ToJsonString());
+        var templateFixture = JsonNode.Parse(Fixture("INF-02", "examples/standard.json"))!.AsObject();
+        templateFixture["image"]!["steps"] = new JsonArray(new JsonObject
+        {
+            ["title"] = "Nested step",
+            ["body"] = "Rendered through a transitive component."
+        });
+        var componentTemplatePath = Path.Combine(_library, "components/image/1.0.0/figure.sbn");
+        await File.AppendAllTextAsync(componentTemplatePath,
+            "\n{{ component.render \"steps@1.0.0\" \"steps\" }}");
+
+        var result = await new CourseRenderService().RenderAsync(
+            Project(templateFixture.ToJsonString(), "INF-02"), _library,
+            projectFolder: Path.Combine(_library, "templates", "INF-02", "1.0.0"));
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("Rendered through a transitive component", result.Pages[0].Html);
+        Assert.Contains(result.Assets.Keys, name => name == "steps.css");
+        Assert.True(result.LibraryVersion!.Packages.ContainsKey("component/steps/1.0.0"));
+    }
+
+    [Fact]
+    public async Task UndeclaredPackageFixtureFilesAreIncludedInLibraryFingerprints()
+    {
+        using var library = new TemplateLibrary(_library);
+        var initial = await library.GetSnapshotAsync();
+        var media = Path.Combine(_library, "templates/INF-02/1.0.0/media/example.png");
+        await File.AppendAllTextAsync(media, "changed");
+        var changed = await library.GetSnapshotAsync();
+        Assert.NotEqual(initial.Fingerprint, changed.Fingerprint);
+    }
+
+    [Theory]
+    [InlineData("INF-02")]
+    [InlineData("INF-14")]
+    public async Task PhaseThreeTemplatesRejectInvalidExamples(string templateId)
+    {
+        var result = await new CourseRenderService().RenderAsync(
+            Project(Fixture(templateId, "tests/invalid.json"), templateId), _library,
+            projectFolder: Path.Combine(_library, "templates", templateId, "1.0.0"));
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("schema", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task PhaseThreeComponentsDeduplicateIdenticalAssetsAndArePackaged()
+    {
+        var root = JsonNode.Parse("""{"schemaVersion":"1.1","course":{"title":"Both","identifier":"both","language":"en"},"pages":[]}""")!.AsObject();
+        root["pages"]!.AsArray().Add(JsonNode.Parse(Project(Fixture("INF-02", "examples/standard.json"), "INF-02"))!["pages"]![0]!.DeepClone());
+        var stepsPage = JsonNode.Parse(Project(Fixture("INF-14", "examples/standard.json"), "INF-14"))!["pages"]![0]!.DeepClone();
+        stepsPage!["id"] = "steps";
+        root["pages"]!.AsArray().Add(stepsPage);
+        var result = await new CourseRenderService().RenderAsync(root.ToJsonString(), _library,
+            projectFolder: Path.Combine(_library, "templates", "INF-02", "1.0.0"));
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Single(result.Assets.Keys, name => name == "shared.css");
+        var generated = await new CourseGenerator().GenerateAsync(root.ToJsonString(), _library, _output,
+            projectFolder: Path.Combine(_library, "templates", "INF-02", "1.0.0"));
+        Assert.True(generated.Success, string.Join("; ", generated.Errors));
+        var zip = Path.Combine(_output, "phase3.zip");
+        Scorm12Packager.CreatePackage(generated.VersionFolder!, zip);
+        using var archive = ZipFile.OpenRead(zip);
+        Assert.NotNull(archive.GetEntry("shared.css"));
+        Assert.Contains(archive.Entries, entry => entry.FullName.StartsWith("media-", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("../outside.png")]
+    [InlineData("/tmp/outside.png")]
+    [InlineData("media/missing.png")]
+    [InlineData("media/unsafe.svg")]
+    [InlineData("media/wrong-type.png")]
+    public async Task MediaReferencesMustBeLocalSafeAndMatchSupportedRasterFormats(string source)
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "media"));
+        await File.WriteAllTextAsync(Path.Combine(_root, "media/wrong-type.png"), "not a PNG");
+        var content = JsonNode.Parse(Fixture("INF-02", "examples/minimal.json"))!.AsObject();
+        content["image"]!["src"] = source;
+        var result = await new CourseRenderService().RenderAsync(
+            Project(content.ToJsonString(), "INF-02"), _library, projectFolder: _root);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("media", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task ComponentSchemaIsAppliedInAdditionToPageSchema()
+    {
+        var path = Path.Combine(_library, "components/image/1.0.0/schema.json");
+        var schema = JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
+        schema["required"]!.AsArray().Add("caption");
+        await File.WriteAllTextAsync(path, schema.ToJsonString());
+        var result = await new CourseRenderService().RenderAsync(
+            Project(Fixture("INF-02", "examples/standard.json"), "INF-02"), _library,
+            projectFolder: Path.Combine(_library, "templates", "INF-02", "1.0.0"));
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("Component") && error.Contains("caption"));
+    }
+
+    [Fact]
+    public async Task ConflictingComponentResourceNamesFailInsteadOfOverwriting()
+    {
+        await File.AppendAllTextAsync(Path.Combine(_library, "components/steps/1.0.0/shared.css"), ".different { color: red; }");
+        var root = JsonNode.Parse("""{"schemaVersion":"1.1","course":{"title":"Both","identifier":"both","language":"en"},"pages":[]}""")!.AsObject();
+        root["pages"]!.AsArray().Add(JsonNode.Parse(Project(Fixture("INF-02", "examples/standard.json"), "INF-02"))!["pages"]![0]!.DeepClone());
+        var stepsPage = JsonNode.Parse(Project(Fixture("INF-14", "examples/standard.json"), "INF-14"))!["pages"]![0]!.DeepClone();
+        stepsPage!["id"] = "steps";
+        root["pages"]!.AsArray().Add(stepsPage);
+        var result = await new CourseRenderService().RenderAsync(root.ToJsonString(), _library,
+            projectFolder: Path.Combine(_library, "templates", "INF-02", "1.0.0"));
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("shared.css") && error.Contains("conflicting"));
+    }
+
+    [Fact]
+    public async Task DisabledComponentDependencyFailsWithItsResolutionPath()
+    {
+        var path = Path.Combine(_library, "components/image/1.0.0/metadata.json");
+        var metadata = JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
+        metadata["enabled"] = false;
+        await File.WriteAllTextAsync(path, metadata.ToJsonString());
+        var result = await new CourseRenderService().RenderAsync(
+            Project(Fixture("INF-02", "examples/standard.json"), "INF-02"), _library,
+            projectFolder: Path.Combine(_library, "templates", "INF-02", "1.0.0"));
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("INF-02") && error.Contains("image"));
     }
 
     [Fact]
@@ -225,11 +428,12 @@ public sealed class VersionedRenderingTests : IDisposable
         using var library = new TemplateLibrary(_library);
         var snapshot = await library.GetSnapshotAsync();
         var template = snapshot.Packages.Single(package => package.Identity.Id == "INF-01");
-        Assert.True((await library.GetValidationResultsAsync()).Single().Eligible);
+        Assert.True((await library.GetValidationResultsAsync())
+            .Single(result => result.Identity.Id == "INF-01").Eligible);
         File.Delete(Path.Combine(template.Directory, "validation.json"));
         var missing = await library.GetValidationResultsAsync();
-        Assert.False(missing.Single().Eligible);
-        Assert.Contains(missing.Single().Errors, e => e.Contains("evidence"));
+        Assert.False(missing.Single(result => result.Identity.Id == "INF-01").Eligible);
+        Assert.Contains(missing.Single(result => result.Identity.Id == "INF-01").Errors, e => e.Contains("evidence"));
         var checks = new Dictionary<string, object>();
         foreach (var name in new[] { "javascript", "accessibility", "responsive", "runtime" })
             checks[name] = new { passed = true, tool = "test harness", version = "1" };
@@ -238,16 +442,31 @@ public sealed class VersionedRenderingTests : IDisposable
             formatVersion = "1.0", snapshotFingerprint = snapshot.Fingerprint, checks
         }));
         using var catalogue = JsonDocument.Parse(await library.GetCatalogueJsonAsync());
-        var entry = Assert.Single(catalogue.RootElement.GetProperty("templates").EnumerateArray());
+        var entry = Assert.Single(catalogue.RootElement.GetProperty("templates").EnumerateArray(),
+            item => item.GetProperty("id").GetString() == "INF-01");
         Assert.Equal("INF-01", entry.GetProperty("id").GetString());
         Assert.Equal("object", entry.GetProperty("schema").GetProperty("type").GetString());
 
         File.AppendAllText(Path.Combine(template.Directory, "page.sbn"), "\n<p>changed</p>");
         var stale = await library.GetValidationResultsAsync();
-        Assert.False(stale.Single().Eligible);
-        Assert.Contains(stale.Single().Errors, e => e.Contains("stale"));
+        Assert.False(stale.Single(result => result.Identity.Id == "INF-01").Eligible);
+        Assert.Contains(stale.Single(result => result.Identity.Id == "INF-01").Errors, e => e.Contains("stale"));
         using var after = JsonDocument.Parse(await library.GetCatalogueJsonAsync());
-        Assert.Empty(after.RootElement.GetProperty("templates").EnumerateArray());
+        Assert.DoesNotContain(after.RootElement.GetProperty("templates").EnumerateArray(),
+            item => item.GetProperty("id").GetString() == "INF-01");
+    }
+
+    [Fact]
+    public async Task CatalogueIncludesValidatedTemplatesWithExactComponentDependencies()
+    {
+        using var library = new TemplateLibrary(_library);
+        using var catalogue = JsonDocument.Parse(await library.GetCatalogueJsonAsync());
+        var templates = catalogue.RootElement.GetProperty("templates").EnumerateArray()
+            .ToDictionary(item => item.GetProperty("id").GetString()!, StringComparer.Ordinal);
+        Assert.Equal(new[] { "INF-01", "INF-02", "INF-14" }, templates.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal("image", templates["INF-02"].GetProperty("dependencies")[0].GetProperty("id").GetString());
+        Assert.Equal("1.0.0", templates["INF-02"].GetProperty("dependencies")[0].GetProperty("version").GetString());
+        Assert.Equal("steps", templates["INF-14"].GetProperty("dependencies")[0].GetProperty("id").GetString());
     }
 
     [Fact]
@@ -260,11 +479,13 @@ public sealed class VersionedRenderingTests : IDisposable
         var json = JsonNode.Parse(File.ReadAllText(metadata))!.AsObject();
         json["enabled"] = false;
         File.WriteAllText(metadata, json.ToJsonString());
-        Assert.Contains((await library.GetValidationResultsAsync()).Single().Errors, error => error.Contains("disabled"));
+        Assert.Contains((await library.GetValidationResultsAsync())
+            .Single(result => result.Identity.Id == "INF-01").Errors, error => error.Contains("disabled"));
         json["enabled"] = true;
         File.WriteAllText(metadata, json.ToJsonString());
         File.WriteAllText(Path.Combine(template.Directory, "tests", "invalid.json"), Fixture("examples/minimal.json"));
-        var result = (await library.GetValidationResultsAsync()).Single();
+        var result = (await library.GetValidationResultsAsync())
+            .Single(validation => validation.Identity.Id == "INF-01");
         Assert.False(result.Eligible);
         Assert.Contains(result.Errors, error => error.Contains("accepts its invalid fixture"));
     }

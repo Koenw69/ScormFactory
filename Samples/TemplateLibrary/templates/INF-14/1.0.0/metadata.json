@@ -1,0 +1,23 @@
+{
+  "formatVersion": "1.0",
+  "kind": "template",
+  "id": "INF-14",
+  "version": "1.0.0",
+  "name": "ProcessSteps",
+  "description": "An ordered, dynamically rendered process.",
+  "enabled": true,
+  "files": {
+    "html": "page.sbn",
+    "schema": "schema.json",
+    "thumbnail": "thumbnail.svg",
+    "examples": {
+      "standard": "examples/standard.json",
+      "minimal": "examples/minimal.json",
+      "extensive": "examples/extensive.json",
+      "invalid": "tests/invalid.json"
+    }
+  },
+  "dependencies": [
+    { "kind": "component", "id": "steps", "version": "1.0.0" }
+  ]
+}

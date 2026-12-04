@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["title", "body", "image"],
+  "properties": {
+    "title": { "type": "string", "minLength": 1, "pattern": "\\S" },
+    "body": { "type": "string", "minLength": 1, "pattern": "\\S" },
+    "image": {
+      "type": "object",
+      "required": ["src", "alt"],
+      "properties": {
+        "src": { "type": "string", "minLength": 1, "pattern": "\\S" },
+        "alt": { "type": "string" },
+        "caption": { "type": "string", "minLength": 1, "pattern": "\\S" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

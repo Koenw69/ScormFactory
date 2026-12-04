@@ -3,7 +3,10 @@ using System.Text.RegularExpressions;
 
 namespace ScormFactory.Core;
 
-public sealed record RenderedPage(string Html, IReadOnlySet<string> UsedContentKeys);
+public sealed record RenderedPage(
+    string Html,
+    IReadOnlySet<string> UsedContentKeys,
+    IReadOnlyList<string>? RequiredResources = null);
 
 /// <summary>
 /// Single-pass placeholder renderer. Placeholders are {{content.name}} (JSON supplied, always

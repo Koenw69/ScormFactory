@@ -1,0 +1,7 @@
+{
+  "title": "Process",
+  "steps": [
+    { "title": "Prepare", "body": "Gather materials." },
+    { "title": "Review", "body": "Check the result." }
+  ]
+}

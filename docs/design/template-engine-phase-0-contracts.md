@@ -212,17 +212,25 @@ approved schema, including its `$schema` declaration.
 - Plain-text content is escaped for its output context. Only renderer-produced, validated component and
   navigation markup may enter trusted HTML slots. Content is never interpreted as HTML, CSS, JavaScript,
   or a template expression. Disallow inline script construction from content and unsafe URL schemes.
+- A template invokes a declared direct dependency with `component.render "id@version" "contentProperty"`.
+  The named property is read from the current `content` object and validated against that component's
+  schema. Component templates use the same helper for their direct dependencies, with the property
+  read from their component input object. Exact identity matching prevents templates from invoking
+  undeclared packages; returned markup is still subject to complete page output validation.
 - Project media references are relative paths rooted at the directory containing the project JSON.
   They must name regular, readable files inside that root after symlink resolution. Reject absolute paths,
   URLs, query/fragment parts, backslashes, `.`/`..` path segments and escapes. Percent characters are
-  rejected in the stored path to avoid ambiguous decoding. Accept PNG, JPEG, GIF, WebP and SVG only for
-  INF-02; SVG must be sanitized or rejected if it cannot be proven safe for image use. Copy approved media
+  rejected in the stored path to avoid ambiguous decoding. Accept PNG, JPEG, GIF and WebP only for
+  INF-02; SVG is rejected unless a future renderer can prove it safe for image use. Copy approved media
   into generated local assets and write escaped relative URLs; no remote requests are needed.
 - Assets are deduplicated by content hash when compatible, with deterministic output paths. Different
   bytes assigned the same case-insensitive output path cause a diagnostic. Update preview/generation
   writers and `Scorm12Packager` to support any nested output paths and manifest every generated file;
   retain `index.html` and the single-SCO SCORM 1.2 launch contract. Do not let ZIP entries escape the
   generated root.
+- Phase 3 emits media as root-level `media-<sha256>.<extension>` files, preserving compatibility with
+  the current preview writer and SCORM packager. Package fingerprints cover every regular package file
+  except `validation.json`, including fixture media; only declared resources are emitted in courses.
 
 ## 3. Template content contracts
 
