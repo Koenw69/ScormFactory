@@ -52,7 +52,7 @@ public sealed class ProjectStore
 
     public OpenProject UpdatePage(OpenProject project, string pageId, string pageJson)
     {
-        var updatedPage = CourseParser.ParsePage(pageJson);
+        var updatedPage = CourseParser.ParsePage(pageJson, project.Course.SchemaVersion);
         if (!string.Equals(updatedPage.Id, pageId, StringComparison.Ordinal))
             throw new CourseValidationException(new[] { "A page ID cannot be changed in its page editor." });
 
@@ -81,6 +81,8 @@ public sealed class ProjectStore
         var page = pages.FirstOrDefault(item => item?["id"]?.GetValue<string>() == pageId)?.AsObject()
             ?? throw new ArgumentException($"Page '{pageId}' does not exist in this project.", nameof(pageId));
         var content = page["content"]!.AsObject();
+        if (page.ContainsKey("templateVersion") && page["templateId"]?.GetValue<string>() != templateId)
+            throw new CourseValidationException(new[] { "Change a versioned template ID and version together in the JSON editor." });
         var changed = page["templateId"]?.GetValue<string>() != templateId;
         foreach (var (key, value) in contentValues)
         {

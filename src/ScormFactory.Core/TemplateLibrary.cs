@@ -21,6 +21,9 @@ public sealed record TemplatePackage(
     ImmutableArray<TemplatePackageIdentity> Dependencies,
     ImmutableArray<string> Errors)
 {
+    public ImmutableDictionary<string, ImmutableArray<byte>> FileContents { get; init; } =
+        ImmutableDictionary<string, ImmutableArray<byte>>.Empty;
+    public string Fingerprint { get; init; } = "";
     // Metadata validity is not the full validation required for catalogue publication.
     public bool MetadataValid => Errors.IsEmpty;
 }
@@ -31,6 +34,8 @@ public sealed record TemplateLibrarySnapshot(
     ImmutableArray<string> Errors)
 {
     public bool ScanSucceeded => Errors.IsEmpty;
+    public ImmutableDictionary<string, TemplatePackageIdentity> Selections { get; init; } =
+        ImmutableDictionary<string, TemplatePackageIdentity>.Empty;
 }
 
 /// <summary>Discovers external packages independently of the legacy HTML renderer.</summary>
@@ -104,13 +109,16 @@ public sealed class TemplateLibrary : IDisposable
         var snapshot = await GetSnapshotAsync(cancellationToken).ConfigureAwait(false);
         if (!snapshot.ScanSucceeded)
             throw new InvalidOperationException(string.Join(Environment.NewLine, snapshot.Errors));
-        // Full validation evidence is not implemented in Phase 1; fail closed.
-        return JsonSerializer.Serialize(new
-        {
-            formatVersion = "1.0",
-            snapshotFingerprint = snapshot.Fingerprint,
-            templates = Array.Empty<object>()
-        });
+        return TemplateValidation.Catalogue(snapshot, TemplateValidation.Evaluate(snapshot));
+    }
+
+    public async Task<ImmutableArray<TemplateValidationResult>> GetValidationResultsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var snapshot = await GetSnapshotAsync(cancellationToken).ConfigureAwait(false);
+        if (!snapshot.ScanSucceeded)
+            throw new InvalidOperationException(string.Join(Environment.NewLine, snapshot.Errors));
+        return TemplateValidation.Evaluate(snapshot);
     }
 
     private void OnChange(object sender, FileSystemEventArgs e) => ScheduleReload();
@@ -192,10 +200,11 @@ internal static class TemplateLibraryScanner
         var errors = new List<string>();
         var packages = new List<Draft>();
         var entries = new List<(string Path, byte[] Hash)>();
+        var selections = new List<TemplatePackageIdentity>();
         try
         {
             if (!Directory.Exists(root)) throw new DirectoryNotFoundException($"Library folder is unavailable: {root}");
-            var selections = ReadConfig(root, entries);
+            selections = ReadConfig(root, entries);
             foreach (var kind in Kinds)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -241,9 +250,16 @@ internal static class TemplateLibraryScanner
             .ThenBy(p => p.Directory, StringComparer.Ordinal)
             .Select(p => new TemplatePackage(p.Identity, p.Directory, p.Name, p.Description, p.Enabled,
                 p.Files.ToImmutableDictionary(pair => pair.Key, pair => pair.Value.ToImmutableArray(), StringComparer.Ordinal),
-                p.Dependencies.ToImmutableArray(), p.Errors.ToImmutableArray()))
+                p.Dependencies.ToImmutableArray(), p.Errors.ToImmutableArray())
+            {
+                FileContents = p.Contents.ToImmutableDictionary(pair => pair.Key, pair => pair.Value.ToImmutableArray(), StringComparer.Ordinal),
+                Fingerprint = p.Fingerprint
+            })
             .ToImmutableArray();
-        return new TemplateLibrarySnapshot(Fingerprint(entries), result, errors.ToImmutableArray());
+        return new TemplateLibrarySnapshot(Fingerprint(entries), result, errors.ToImmutableArray())
+        {
+            Selections = selections.ToImmutableDictionary(selection => selection.Kind, StringComparer.Ordinal)
+        };
     }
 
     private static List<TemplatePackageIdentity> ReadConfig(string root, List<(string Path, byte[] Hash)> entries)
@@ -268,6 +284,7 @@ internal static class TemplateLibraryScanner
         List<(string Path, byte[] Hash)> entries)
     {
         var draft = new Draft(identity, directory);
+        var firstEntry = entries.Count;
         try
         {
             ValidateIdentity(identity);
@@ -291,6 +308,7 @@ internal static class TemplateLibraryScanner
         {
             draft.Errors.Add($"Package '{identity}' at '{directory}': {ex.Message}");
         }
+        draft.Fingerprint = Fingerprint(entries.Skip(firstEntry).ToList());
         return draft;
     }
 
@@ -330,7 +348,7 @@ internal static class TemplateLibraryScanner
             {
                 Properties(property.Value, ["standard", "minimal", "extensive", "invalid"], []);
                 foreach (var example in property.Value.EnumerateObject())
-                    draft.Files["examples." + example.Name] = [AddFile(root, directory, example.Value, paths, entries, true)];
+                    draft.Files["examples." + example.Name] = [AddFile(root, directory, example.Value, paths, entries, true, draft)];
             }
             else if (property.Name is "css" or "js")
             {
@@ -340,16 +358,16 @@ internal static class TemplateLibraryScanner
                     throw new InvalidDataException($"'{property.Name}' must not be empty.");
                 var resources = new List<string>();
                 foreach (var item in property.Value.EnumerateArray())
-                    resources.Add(AddFile(root, directory, item, paths, entries, false));
+                    resources.Add(AddFile(root, directory, item, paths, entries, false, draft));
                 draft.Files[property.Name] = resources;
             }
             else draft.Files[property.Name] =
-                [AddFile(root, directory, property.Value, paths, entries, property.Name is "schema" or "example")];
+                [AddFile(root, directory, property.Value, paths, entries, property.Name is "schema" or "example", draft)];
         }
     }
 
     private static string AddFile(string root, string directory, JsonElement element, HashSet<string> paths,
-        List<(string Path, byte[] Hash)> entries, bool json)
+        List<(string Path, byte[] Hash)> entries, bool json, Draft draft)
     {
         if (element.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(element.GetString()))
             throw new InvalidDataException("File paths must be nonblank strings.");
@@ -357,6 +375,7 @@ internal static class TemplateLibraryScanner
         if (!paths.Add(path)) throw new InvalidDataException($"Duplicate or case-colliding file path '{path}'.");
         var bytes = ReadFile(root, directory, path, entries);
         if (json) using (JsonDocument.Parse(bytes, Options)) { }
+        draft.Contents[path] = bytes;
         return path;
     }
 
@@ -462,8 +481,10 @@ internal static class TemplateLibraryScanner
         public string Directory { get; } = directory;
         public string Name { get; set; } = "";
         public string Description { get; set; } = "";
+        public string Fingerprint { get; set; } = "";
         public bool Enabled { get; set; }
         public Dictionary<string, List<string>> Files { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, byte[]> Contents { get; } = new(StringComparer.Ordinal);
         public List<TemplatePackageIdentity> Dependencies { get; } = [];
         public List<string> Errors { get; } = [];
     }

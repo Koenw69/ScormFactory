@@ -174,6 +174,13 @@ For example:
   ID and version for deterministic output. An empty array is valid when none are eligible; a failed
   library scan must instead report an error.
 
+Phase 2 implementation note: `validation.json` is a trusted library author's record of the browser
+checks, not a cryptographically verified test result. It records a fingerprint of the entire library
+snapshot (excluding the evidence file), so unrelated library changes also invalidate it. The fingerprint
+does not identify the renderer version; rerun the browser checks and refresh the evidence when the
+renderer changes. The sample evidence covers only the specific browser and mock SCORM API checks
+listed in that file; it does not establish real LMS or desktop-platform acceptance.
+
 Example shape:
 
 ```json

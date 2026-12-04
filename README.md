@@ -11,7 +11,7 @@ single-page app, no hidden sections).
 | `src/ScormFactory.Core` | UI-independent parsing, validation, rendering and generation (net11.0) |
 | `src/ScormFactory.App` | MAUI app (Windows + Mac Catalyst, net11.0, CommunityToolkit.Maui `FolderPicker`) |
 | `tests/ScormFactory.Core.Tests` | xUnit tests for Core |
-| `Samples/` | `sample-course.json`, `Templates/text-page.html`, `Templates/assets/{styles.css,course.js}`, example settings |
+| `Samples/` | Legacy course/templates, versioned `TemplateLibrary`, INF-01 example project, and example settings |
 
 ## Prerequisites
 
@@ -50,21 +50,37 @@ them explicitly in the HTML templates using their root-level names, such as
 `<script src="scorm.js" defer></script>`; files are not loaded automatically. Asset filenames must be unique
 ignoring case. Subdirectories and non-JavaScript extra assets are not copied.
 
-### Versioned library discovery (Phase 1)
+### Versioned library and INF-01 (Phase 2)
 
-The configured folder can also contain a versioned external library alongside the legacy files.
+Copy the **contents** of `Samples/TemplateLibrary/` into the configured template folder alongside
+the legacy sample files above. Open `Samples/sample-inf01-course.json` to preview or export INF-01.
+The configured folder contains both `library.json` and the `templates`, `layouts`, `themes` and
+`runtimes` directories. The project selects INF-01 version `1.0.0` explicitly; `library.json` selects
+the layout, theme and runtime. Generated files run without the Factory or an AI provider.
+
 The [Phase 0 contracts](docs/design/template-engine-phase-0-contracts.md) describe `library.json`,
 package directories, metadata and dependency identities. The IDE discovers packages when this folder
 is configured and shows discovery diagnostics in Template Info when `library.json` exists.
 Changes trigger a debounced reload; callers can also explicitly call `TemplateLibrary.ReloadAsync`.
 `GetSnapshotAsync` rescans from disk and returns an immutable snapshot. Symbolic links within the
-library are currently rejected, including links that point inside the library.
+library are currently rejected, including links that point inside the library. Edits to external templates,
+layout, theme and runtime take effect on the next render without rebuilding or restarting.
 
 Core exposes `TemplateLibrary.GetCatalogueJsonAsync` for machine-readable catalogue consumers. It
-reports library-wide scan errors instead of a successful empty result. **The catalogue is intentionally
-empty in Phase 1**: metadata discovery is not the complete schema, rendering, browser and runtime
-validation required for publication. The versioned packages are not yet usable for project rendering;
-existing `text-page` preview and export remain unchanged. No AI endpoint or service is added in this phase.
+reports library-wide scan errors instead of a successful empty result. A template is included only if
+enabled, its fixtures pass the renderer, and its `validation.json` records passing JavaScript,
+accessibility, responsive and runtime checks for the current library snapshot fingerprint. The sample
+evidence records limited browser and mock SCORM API checks, not a real LMS acceptance test.
+Evidence is a **trusted author assertion**, not proof: protect the library from untrusted writers,
+perform the stated checks, and refresh evidence after library or renderer changes. The fingerprint
+tracks declared library files, not the application version. Changes to declared files anywhere in the
+library invalidate the sample evidence. Catalogue eligibility does not replace target-LMS or desktop
+acceptance testing.
+
+Phase 2 supports INF-01, one layout and one theme; component rendering and project media are later
+phases. Stylesheets currently cannot contain `url(...)` or `@import`, output references must name
+generated root-level files, and inline scripts/styles are rejected. Schema references must be local
+fragments. Templates are trusted presentation code, not a sandbox for untrusted authors.
 
 **macOS (sandbox):** a stored path does not grant access. `Platforms/MacCatalyst/Entitlements.plist` enables
 the app sandbox, `files.user-selected.read-write` and `files.bookmarks.app-scope`. The chosen output folder is
@@ -135,10 +151,10 @@ document tabs use it as stable identity. Project Settings edits the existing cou
 language fields. Apply updates the in-memory project; **Save** persists through the same conflict-aware
 atomic save path. The output folder continues to use the existing validated folder picker.
 
-Template Info reports whether the selected template HTML file is available, lists available template IDs,
-and extracts required `{{content.name}}` placeholders from that file. No descriptions, metadata or
-validation rules are fabricated when none are supplied. Settings absent from the current schema remain
-unavailable; unknown JSON properties are preserved.
+Template Info reports the legacy HTML file and its required `{{content.name}}` placeholders, or the
+selected versioned library package and its schema's required fields. Discovery does not itself imply
+catalogue eligibility. Settings absent from the current schema remain unavailable; unknown JSON
+properties are preserved.
 
 **Validate Project** checks the course against the shared renderer, updates per-page and project validation
 status, reports template errors and unused-content warnings, verifies the configured output folder, and
@@ -183,10 +199,14 @@ Only one generation runs at a time. The first page is always `index.html`; other
 
 ## JSON / template contract
 
-- `schemaVersion` must be `"1.0"`; duplicate JSON properties are rejected.
+- `schemaVersion` is `"1.0"` for legacy projects or `"1.1"` for versioned pages; duplicate JSON properties are rejected.
 - `course.title`, `course.identifier`, `course.language` required. `identifier`, page `id`, `templateId`: ASCII letters, digits, `-`, `_`.
-- `pages` (ordered, at least one) each with unique `id`, `templateId`, and `content` – an object whose values are all strings.
-- Template placeholders are replaced in one pass; inserted text is never re-scanned.
+- `pages` (ordered, at least one) each have a unique `id`, `templateId`, and `content` object.
+  Legacy pages omit `templateVersion` and require string content values. Versioned pages use `"1.1"`,
+  pin an exact stable `templateVersion` such as `"1.0.0"`, and validate structured content against
+  their template's JSON Schema. Legacy and versioned pages may coexist in a `"1.1"` project.
+  No project is automatically migrated; use the JSON editor to change a versioned ID and version together.
+- Legacy template placeholders are replaced in one pass; inserted text is never re-scanned.
   - `{{content.<name>}}` – HTML-encoded; use only in HTML text nodes. Missing field → error; unused field → warning.
   - `{{system.courseTitle}}`, `{{system.language}}` (use in `lang`), `{{system.pagePosition}}` (“Page X of Y”),
     `{{system.navigation}}` (the only trusted-HTML value, generated from page order).
@@ -214,7 +234,7 @@ depends on that LMS.
 
 ## Implemented vs. verified
 
-- **Verified (Linux, .NET 11 SDK):** Core library and all 52 xUnit tests, including per-page project validation, preference migration/persistence, settings preservation, template information, shared preview/export rendering, conflict detection and workspace state, pass using the Core test project command above.
+- **Phase 2:** Core tests cover INF-01 fixtures, schema validation, rendering, catalogue evidence, legacy compatibility and SCORM packaging. Browser checks cover the sample and a mock SCORM API; a real LMS has not been tested.
 - **Phase 1 user check:** The user reported that the application opened without errors and looked good; the platform and other workflows were not specified.
 - **Phase 7:** Visual/accessibility refinements are in place and the Windows/Mac Catalyst manual smoke-test checklist is in `docs/design/scorm-ide-manual-smoke-test.md`.
 - **Desktop verification outstanding:** The Linux environment has no .NET workloads installed; the Windows-targeted app build stops with `NETSDK1147` requiring `maui-tizen`. Windows and Mac Catalyst builds and editor/save/preview/settings/validation workflow smoke tests have not been completed. No MAUI UI test project is currently configured.

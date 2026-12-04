@@ -1,0 +1,6 @@
+{
+  "formatVersion": "1.0",
+  "layout": { "id": "basic", "version": "1.0.0" },
+  "theme": { "id": "default", "version": "1.0.0" },
+  "runtime": { "id": "scorm12", "version": "1.0.0" }
+}

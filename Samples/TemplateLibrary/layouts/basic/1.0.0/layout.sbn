@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="{{ system.language }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ system.course_title }}</title>
+  {{ stylesheets }}
+  {{ scripts }}
+</head>
+<body>
+  <main class="course-page">
+    <p class="course-title">{{ system.course_title }}</p>
+    {{ page_html }}
+    <p class="page-position">{{ system.page_position }}</p>
+    {{ navigation }}
+  </main>
+</body>
+</html>

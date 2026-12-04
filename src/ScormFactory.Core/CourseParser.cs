@@ -7,9 +7,11 @@ namespace ScormFactory.Core;
 public static class CourseParser
 {
     public const string SupportedSchemaVersion = "1.0";
+    public const string StructuredSchemaVersion = "1.1";
 
     private static readonly Regex IdPattern = new("^[A-Za-z0-9_-]+$", RegexOptions.Compiled);
     private static readonly Regex LanguagePattern = new("^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$", RegexOptions.Compiled);
+    private static readonly Regex VersionPattern = new("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$", RegexOptions.Compiled);
 
     public static CourseDefinition Parse(string json)
     {
@@ -36,8 +38,8 @@ public static class CourseParser
                 throw new CourseValidationException(new[] { "The JSON root must be an object." });
 
             var schema = GetString(root, "schemaVersion", "schemaVersion", errors);
-            if (schema is not null && schema != SupportedSchemaVersion)
-                errors.Add($"Unsupported schemaVersion '{schema}'. Supported version: {SupportedSchemaVersion}.");
+            if (schema is not null && schema is not (SupportedSchemaVersion or StructuredSchemaVersion))
+                errors.Add($"Unsupported schemaVersion '{schema}'. Supported versions: {SupportedSchemaVersion}, {StructuredSchemaVersion}.");
 
             if (root.TryGetProperty("projectSettings", out var settings))
             {
@@ -85,7 +87,7 @@ public static class CourseParser
                 foreach (var pageEl in pagesEl.EnumerateArray())
                 {
                     var path = $"pages[{index++}]";
-                    var page = ParsePageElement(pageEl, path, errors);
+                    var page = ParsePageElement(pageEl, path, errors, schema == StructuredSchemaVersion);
                     if (page is null) continue;
                     if (!seen.Add(page.Id)) errors.Add($"Duplicate page id '{page.Id}'.");
                     pages.Add(page);
@@ -99,7 +101,7 @@ public static class CourseParser
         }
     }
 
-    public static CoursePage ParsePage(string json)
+    public static CoursePage ParsePage(string json, string schemaVersion = SupportedSchemaVersion)
     {
         JsonDocument document;
         try
@@ -119,13 +121,15 @@ public static class CourseParser
         using (document)
         {
             var errors = new List<string>();
-            var page = ParsePageElement(document.RootElement, "page", errors);
+            if (schemaVersion is not (SupportedSchemaVersion or StructuredSchemaVersion))
+                throw new CourseValidationException(new[] { $"Unsupported schemaVersion '{schemaVersion}'." });
+            var page = ParsePageElement(document.RootElement, "page", errors, schemaVersion == StructuredSchemaVersion);
             if (errors.Count > 0) throw new CourseValidationException(errors);
             return page!;
         }
     }
 
-    private static CoursePage? ParsePageElement(JsonElement pageEl, string path, List<string> errors)
+    private static CoursePage? ParsePageElement(JsonElement pageEl, string path, List<string> errors, bool structuredProject)
     {
         if (pageEl.ValueKind != JsonValueKind.Object)
         {
@@ -141,20 +145,35 @@ public static class CourseParser
         if (templateId is not null && !IdPattern.IsMatch(templateId))
             errors.Add($"{path}.templateId '{templateId}' may only contain ASCII letters, numbers, hyphens and underscores.");
 
+        string? templateVersion = null;
+        if (pageEl.TryGetProperty("templateVersion", out _))
+        {
+            if (!structuredProject)
+                errors.Add($"{path}.templateVersion requires schemaVersion '{StructuredSchemaVersion}'.");
+            else
+            {
+                templateVersion = GetString(pageEl, "templateVersion", $"{path}.templateVersion", errors);
+                if (templateVersion is not null && !VersionPattern.IsMatch(templateVersion))
+                    errors.Add($"{path}.templateVersion must be an exact stable major.minor.patch version.");
+            }
+        }
+
         var content = new Dictionary<string, string>(StringComparer.Ordinal);
+        JsonElement structuredContent = default;
         if (TryGetObject(pageEl, "content", $"{path}.content", errors, out var contentEl))
         {
+            structuredContent = contentEl.Clone();
             foreach (var prop in contentEl.EnumerateObject())
             {
-                if (prop.Value.ValueKind != JsonValueKind.String)
+                if (prop.Value.ValueKind != JsonValueKind.String && (!structuredProject || templateVersion is null))
                     errors.Add($"{path}.content.{prop.Name} must be a string.");
-                else
+                else if (prop.Value.ValueKind == JsonValueKind.String)
                     content[prop.Name] = prop.Value.GetString()!;
             }
         }
 
         if (id is null || templateId is null) return null;
-        return new CoursePage(id, templateId, content);
+        return new CoursePage(id, templateId, content) { TemplateVersion = templateVersion, StructuredContent = structuredContent };
     }
 
     private static string? GetString(JsonElement parent, string name, string path, List<string> errors)
