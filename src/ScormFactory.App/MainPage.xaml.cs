@@ -1405,7 +1405,7 @@ public partial class MainPage : ContentPage
             : Color.FromArgb("#667085");
         ExportButton.IsEnabled = GenerateMenuItem.IsEnabled = canGenerate;
         PreviewButton.IsEnabled = OpenPreviewButton.IsEnabled = canOpenPreview && !_workspace.IsBusy;
-        PackageMenuItem.IsEnabled = !_workspace.IsBusy && _latestFolder is not null;
+        PackageButton.IsEnabled = PackageMenuItem.IsEnabled = !_workspace.IsBusy && _latestFolder is not null;
         OpenCourseMenuItem.IsEnabled = !_workspace.IsBusy && _latestIndex is not null;
         OpenFolderMenuItem.IsEnabled = !_workspace.IsBusy && _latestFolder is not null;
     }

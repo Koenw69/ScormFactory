@@ -74,6 +74,8 @@ Generation still creates a new version folder beneath the selected project-speci
 The app now opens in an IDE-style shell with File, Edit, Project, View, Tools and Help menus, a quick-action
 toolbar, activity bar, resizable workspace panels and a status bar. Existing project open/recent-project,
 output-folder, generation, SCORM ZIP and generated-output actions remain available through the shell.
+Use **Export** to generate a course, then **SCORM ZIP** in the toolbar to package it; the same packaging
+command is also available under **Project → Create SCORM 1.2 ZIP**.
 
 The Project Explorer shows the project, output setting, course and its flat list of pages. The Page List
 shows the same pages in course order and can be searched by page number, title, page ID or template ID.
@@ -179,7 +181,8 @@ Only one generation runs at a time. The first page is always `index.html`; other
 
 ## Creating a SCORM 1.2 package
 
-After generating a course, click **Create SCORM 1.2 ZIP**. The app creates
+After generating a course, click **SCORM ZIP** in the toolbar (or choose **Project → Create SCORM 1.2 ZIP**).
+The app creates
 `<version-folder-name>-scorm12.zip` beside the generated course folder. The ZIP contains `imsmanifest.xml`
 at its root and declares the course as one SCO, with `index.html` as the launch page.
 
