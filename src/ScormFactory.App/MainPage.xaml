@@ -2,26 +2,30 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="ScormFactory.App.MainPage">
-    <Grid Padding="16" RowSpacing="10" RowDefinitions="Auto,*,Auto,Auto,Auto,Auto,*">
-        <Label Grid.Row="0" Text="Course JSON" FontAttributes="Bold" />
-        <Editor x:Name="JsonEditor" Grid.Row="1" MinimumHeightRequest="220"
-                AutomationId="JsonEditor" FontFamily="Courier New" />
-
-        <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+    <Grid Padding="16" RowSpacing="10" RowDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto,*">
+        <HorizontalStackLayout Grid.Row="0" Spacing="8">
+            <Button x:Name="OpenProjectButton" Text="Open Project" Clicked="OnOpenProject" />
+            <Button x:Name="CloseProjectButton" Text="Close Project" Clicked="OnCloseProject" IsEnabled="False" />
+        </HorizontalStackLayout>
+        <Label x:Name="ProjectLabel" Grid.Row="1" Text="No project open" FontAttributes="Bold" />
+        <ScrollView Grid.Row="2" MinimumHeightRequest="100">
+            <VerticalStackLayout x:Name="RecentProjects" Spacing="4">
+                <Label Text="Recent projects" FontAttributes="Bold" />
+            </VerticalStackLayout>
+        </ScrollView>
+        <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="8">
             <Label x:Name="OutputFolderLabel" Text="Output folder: (not selected)" VerticalOptions="Center" LineBreakMode="MiddleTruncation" />
-            <Button x:Name="ChooseButton" Grid.Column="1" Text="Choose Output Folder" Clicked="OnChooseFolder" />
+            <Button x:Name="ChooseButton" Grid.Column="1" Text="Choose Output Folder" Clicked="OnChooseFolder" IsEnabled="False" />
         </Grid>
-        <Label x:Name="TemplateFolderLabel" Grid.Row="3" FontSize="12" TextColor="Gray" />
-
-        <HorizontalStackLayout Grid.Row="4" Spacing="8">
-            <Button x:Name="GenerateButton" Text="Generate" Clicked="OnGenerate" />
+        <Label x:Name="TemplateFolderLabel" Grid.Row="4" FontSize="12" TextColor="Gray" />
+        <HorizontalStackLayout Grid.Row="5" Spacing="8">
+            <Button x:Name="GenerateButton" Text="Generate" Clicked="OnGenerate" IsEnabled="False" />
             <Button x:Name="PackageButton" Text="Create SCORM 1.2 ZIP" Clicked="OnCreateScormPackage" IsEnabled="False" />
             <Button x:Name="OpenCourseButton" Text="Open Course" Clicked="OnOpenCourse" IsEnabled="False" />
             <Button x:Name="OpenFolderButton" Text="Open Latest Version Folder" Clicked="OnOpenFolder" IsEnabled="False" />
             <ActivityIndicator x:Name="Busy" IsRunning="False" />
         </HorizontalStackLayout>
-
-        <Label Grid.Row="5" Text="Status (select text to copy)" FontAttributes="Bold" />
-        <Editor x:Name="StatusEditor" Grid.Row="6" IsReadOnly="True" MinimumHeightRequest="140" AutomationId="StatusEditor" />
+        <Label Grid.Row="6" Text="Status (select text to copy)" FontAttributes="Bold" />
+        <Editor x:Name="StatusEditor" Grid.Row="7" IsReadOnly="True" MinimumHeightRequest="140" AutomationId="StatusEditor" />
     </Grid>
 </ContentPage>
