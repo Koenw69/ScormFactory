@@ -51,16 +51,17 @@
         <ScrollView Grid.Row="0" Orientation="Horizontal" BackgroundColor="White">
             <HorizontalStackLayout Padding="12,7" Spacing="8" VerticalOptions="Center">
                 <Button x:Name="NewProjectButton" Text="New Project" IsEnabled="False" />
-                <Button x:Name="OpenProjectButton" Text="Open Project" Clicked="OnOpenProject" />
-                <Button x:Name="CloseProjectButton" Text="Close Project" Clicked="OnCloseProject" IsEnabled="False" />
-                <Button x:Name="SaveButton" Text="Save" Clicked="OnSaveProject" IsEnabled="False" />
-                <Button x:Name="SaveAsButton" Text="Save As..." Clicked="OnSaveAsProject" IsEnabled="False" />
+                <Button x:Name="OpenProjectButton" AutomationId="OpenProjectButton" Text="Open Project" Clicked="OnOpenProject" />
+                <Button x:Name="CloseProjectButton" AutomationId="CloseProjectButton" Text="Close Project" Clicked="OnCloseProject" IsEnabled="False" />
+                <Button x:Name="SaveButton" AutomationId="SaveButton" Text="Save" Clicked="OnSaveProject" IsEnabled="False" />
+                <Button x:Name="SaveAsButton" AutomationId="SaveAsButton" Text="Save As..." Clicked="OnSaveAsProject" IsEnabled="False" />
                 <BoxView WidthRequest="1" HeightRequest="28" Color="#CDD3E0" VerticalOptions="Center" />
-                <Button x:Name="PreviewButton" Text="Refresh Preview" Clicked="OnRefreshPreview" IsEnabled="False" />
-                <Button x:Name="ValidateButton" Text="Validate" Clicked="OnValidateProject" IsEnabled="False" />
-                <Button x:Name="ExportButton" Text="Export" Clicked="OnGenerate" IsEnabled="False" />
+                <Button x:Name="PreviewButton" AutomationId="PreviewButton" Text="Refresh Preview" Clicked="OnRefreshPreview" IsEnabled="False" />
+                <Button x:Name="ValidateButton" AutomationId="ValidateButton" Text="Validate" Clicked="OnValidateProject" IsEnabled="False" />
+                <Button x:Name="ExportButton" AutomationId="ExportButton" Text="Export" Clicked="OnGenerate" IsEnabled="False" />
                 <Button x:Name="ReportsButton" Text="Reports" IsEnabled="False" />
-                <ActivityIndicator x:Name="Busy" IsRunning="False" VerticalOptions="Center" />
+                <ActivityIndicator x:Name="Busy" AutomationId="BusyIndicator" IsRunning="False" VerticalOptions="Center"
+                                   SemanticProperties.Description="Work in progress" />
             </HorizontalStackLayout>
         </ScrollView>
 
@@ -97,7 +98,8 @@
                 <Border Grid.Row="2" Padding="0" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
                     <Grid RowDefinitions="Auto,Auto,Auto,*">
                         <Label x:Name="PageListHeading" Text="Page List" Padding="10,8" FontAttributes="Bold" BackgroundColor="#E8ECF6" />
-                        <SearchBar x:Name="PageSearch" Grid.Row="1" Placeholder="Search pages" IsEnabled="False"
+                        <SearchBar x:Name="PageSearch" Grid.Row="1" AutomationId="PageSearch"
+                                   Placeholder="Search pages" IsEnabled="False"
                                    TextChanged="OnPageSearchChanged" />
                         <Label x:Name="PageListEmpty" Grid.Row="2" Text="Open a project to see its pages."
                                Padding="10,4" FontSize="11" TextColor="#667085" />
@@ -178,8 +180,10 @@
                                 </ScrollView>
                                 <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="5">
                                     <Label Text="Find:" VerticalOptions="Center" FontSize="12" />
-                                    <Entry x:Name="EditorSearchEntry" Grid.Column="1" Placeholder="Search page JSON"
-                                           IsEnabled="False" TextChanged="OnEditorSearchChanged" />
+                                    <Entry x:Name="EditorSearchEntry" Grid.Column="1" AutomationId="EditorSearchEntry"
+                                           Placeholder="Search page JSON" ReturnType="Search" IsEnabled="False"
+                                           TextChanged="OnEditorSearchChanged" Completed="OnFindNext"
+                                           SemanticProperties.Hint="Press Enter to select the next match." />
                                     <Label x:Name="SearchResultLabel" Grid.Column="2" Text=""
                                            VerticalOptions="Center" FontSize="11" />
                                     <Button x:Name="UndoButton" Grid.Column="3" Text="Undo" Clicked="OnUndo" IsEnabled="False" />
@@ -195,7 +199,8 @@
                                         </ScrollView>
                                         <Editor x:Name="PageJsonEditor" Grid.Column="1" IsEnabled="False"
                                                 AutoSize="Disabled" FontFamily="monospace" FontSize="12"
-                                                TextChanged="OnPageJsonTextChanged" AutomationId="PageJsonEditor" />
+                                                TextChanged="OnPageJsonTextChanged" AutomationId="PageJsonEditor"
+                                                SemanticProperties.Description="Edit the selected page JSON. Invalid text cannot be saved." />
                                     </Grid>
                                     <Label x:Name="EditorValidationLabel" Grid.Row="1" Text=""
                                            FontSize="11" TextColor="#B42318" LineBreakMode="WordWrap" />

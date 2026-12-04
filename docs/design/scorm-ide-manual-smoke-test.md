@@ -1,0 +1,56 @@
+# SCORM IDE desktop smoke-test checklist
+
+Run this checklist on both Windows and Mac Catalyst using the same sample project and a writable output
+folder. Record the app version, OS version, date, and any failures with each run. These checks are pending
+until completed on their respective platforms.
+
+## Setup
+
+- [ ] Build and launch the app on the target platform.
+- [ ] Configure the platform's template folder with `text-page.html`, `assets/styles.css`, and
+      `assets/course.js`.
+- [ ] Open `Samples/sample-course.json` and choose a writable output folder outside the template folder.
+
+## Project editing and navigation
+
+- [ ] Open the project using **Open Project** and verify its name, pages, output setting, and recent-project
+      entry appear.
+- [ ] Search the Page List, select a result, and confirm the Explorer, editor tab, and preview follow the
+      selected page. Clear the search and confirm the selected page remains visible.
+- [ ] Search the page JSON, press Enter, and confirm the next match is selected in the editor.
+- [ ] Make a valid JSON edit; verify the page updates, the preview refreshes, and the workspace indicates
+      unsaved changes.
+- [ ] Make an invalid JSON edit; verify the invalid buffer remains visible, saving is blocked, and the last
+      valid preview remains available. Correct the JSON and verify saving is enabled again.
+- [ ] Exercise Undo and Redo, save the project, close and reopen it, and confirm the edit persists.
+- [ ] Apply a supported page or project setting, save, reopen, and confirm the setting persists without
+      removing unrelated or unknown project JSON properties.
+- [ ] With unsaved changes, cancel and then exercise Save and Discard for document/project close and
+      **File > Exit**. Confirm Cancel keeps editing available and Save persists the changes.
+
+## Preview, validation, generation and packaging
+
+- [ ] Refresh the embedded preview and try Desktop, Tablet, and Mobile viewport widths and each zoom level.
+- [ ] Switch JSON Only, Split, and Preview Only layouts; resize the workspace panes and restart the app to
+      confirm layout and pane preferences are restored.
+- [ ] Run **Validate Project**. Confirm page/project statuses and actionable errors or warnings are shown,
+      and that validation neither saves project JSON nor generates course files.
+- [ ] Validate an unavailable or unsuitable output folder; confirm the issue is reported and the project
+      remains usable.
+- [ ] Generate the course, open the generated HTML, and confirm page navigation and completion behavior.
+- [ ] Create the SCORM 1.2 ZIP. Confirm `imsmanifest.xml` is at the archive root and `index.html` is the
+      launch page.
+- [ ] Generate again and confirm a new version is created without changing or deleting the earlier version.
+- [ ] Use **Open Output Folder** and confirm the generated files are accessible.
+- [ ] Close and reopen the project from Recent Projects; remove its recent entry and confirm the project
+      file itself is not deleted.
+
+## Platform-specific notes
+
+- [ ] Confirm project, template, output, preview, and generated-file access works with the platform's
+      native file permissions and sandbox behavior.
+- [ ] Confirm the app remains usable after resizing the desktop window and that keyboard focus remains
+      visible while navigating controls.
+
+The native OS titlebar close is not currently intercepted for unsaved-change confirmation. Use **File >
+Exit** when testing the supported Save/Discard/Cancel exit flow.
