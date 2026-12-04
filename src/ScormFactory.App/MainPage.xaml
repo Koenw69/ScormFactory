@@ -36,7 +36,8 @@
             <MenuFlyoutItem Text="Split View" Clicked="OnSplitView" />
         </MenuBarItem>
         <MenuBarItem Text="Tools">
-            <MenuFlyoutItem Text="Validate Project" IsEnabled="False" />
+            <MenuFlyoutItem x:Name="ValidateProjectMenuItem" Text="Validate Project"
+                            Clicked="OnValidateProject" IsEnabled="False" />
             <MenuFlyoutItem Text="Templates" IsEnabled="False" />
             <MenuFlyoutItem Text="Components" IsEnabled="False" />
             <MenuFlyoutItem Text="Reports" IsEnabled="False" />
@@ -56,7 +57,7 @@
                 <Button x:Name="SaveAsButton" Text="Save As..." Clicked="OnSaveAsProject" IsEnabled="False" />
                 <BoxView WidthRequest="1" HeightRequest="28" Color="#CDD3E0" VerticalOptions="Center" />
                 <Button x:Name="PreviewButton" Text="Refresh Preview" Clicked="OnRefreshPreview" IsEnabled="False" />
-                <Button x:Name="ValidateButton" Text="Validate" IsEnabled="False" />
+                <Button x:Name="ValidateButton" Text="Validate" Clicked="OnValidateProject" IsEnabled="False" />
                 <Button x:Name="ExportButton" Text="Export" Clicked="OnGenerate" IsEnabled="False" />
                 <Button x:Name="ReportsButton" Text="Reports" IsEnabled="False" />
                 <ActivityIndicator x:Name="Busy" IsRunning="False" VerticalOptions="Center" />
@@ -325,8 +326,18 @@
 
         <Grid Grid.Row="2" Padding="12,6" ColumnDefinitions="*,Auto" BackgroundColor="#E8ECF6">
             <Label x:Name="StatusLabel" Text="Ready" FontSize="12" VerticalOptions="Center" />
-            <Label x:Name="ProjectStatusLabel" Grid.Column="1" Text="No project open"
-                   FontSize="12" VerticalOptions="Center" />
+            <ScrollView Grid.Column="1" Orientation="Horizontal" HorizontalScrollBarVisibility="Never"
+                        MaximumWidthRequest="1100" HorizontalOptions="End">
+                <HorizontalStackLayout Spacing="12" VerticalOptions="Center">
+                    <Label x:Name="ProjectStatusLabel" Text="Project: none" FontSize="10" VerticalOptions="Center" />
+                    <Label x:Name="OutputFolderStatusLabel" Text="Output: not selected" FontSize="10"
+                           MaximumWidthRequest="360" LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                    <Label x:Name="SchemaVersionStatusLabel" Text="Schema: unavailable" FontSize="10" VerticalOptions="Center" />
+                    <Label x:Name="ValidationStatusLabel" Text="Validation: Not checked" FontSize="10" VerticalOptions="Center" />
+                    <Label x:Name="MediaStatusLabel" Text="Media: unavailable (not in schema)" FontSize="10" VerticalOptions="Center" />
+                    <Label x:Name="UnsavedStatusLabel" Text="Saved" FontSize="10" VerticalOptions="Center" />
+                </HorizontalStackLayout>
+            </ScrollView>
         </Grid>
     </Grid>
 </ContentPage>

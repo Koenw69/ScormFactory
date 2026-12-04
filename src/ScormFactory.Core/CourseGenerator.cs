@@ -50,7 +50,7 @@ public sealed class CourseGenerator
             return Fail("No output folder selected. Choose an output folder first.");
         if (!Directory.Exists(outputRoot))
             return Fail($"The output folder does not exist or is not accessible: {outputRoot}");
-        if (IsSameOrInside(outputRoot, templateFolder))
+        if (PathSafety.IsSameOrInside(outputRoot, templateFolder))
             return Fail("The output folder must not be the template folder or inside it.");
 
         var renderedCourse = await _renderer.RenderAsync(courseJson, templateFolder, ct).ConfigureAwait(false);
@@ -109,15 +109,6 @@ public sealed class CourseGenerator
             Directory.CreateDirectory(path);
             return path;
         }
-    }
-
-    private static bool IsSameOrInside(string candidate, string parent)
-    {
-        static string Norm(string p) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(p));
-        var c = Norm(candidate);
-        var p = Norm(parent);
-        var cmp = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-        return c.Equals(p, cmp) || c.StartsWith(p + Path.DirectorySeparatorChar, cmp);
     }
 
     private static GenerationResult Fail(string message) =>

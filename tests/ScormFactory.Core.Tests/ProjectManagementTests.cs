@@ -276,7 +276,17 @@ public sealed class ProjectManagementTests : IDisposable
     {
         var settingsPath = Path.Combine(_root, "app", "settings.json");
         var store = new ApplicationSettingsStore(settingsPath);
-        var settings = new ApplicationSettings();
+        var settings = new ApplicationSettings
+        {
+            Bookmarks = new Dictionary<string, string> { ["template"] = "bookmark" },
+            Workspace = new WorkspacePreferences
+            {
+                LayoutMode = "Preview",
+                SidebarWidth = 320,
+                ExplorerHeight = 360,
+                EditorColumnWidth = 410
+            }
+        };
         var projectPath = Path.Combine(_root, "course.json");
         var json = ProjectJson("Saved project");
         ApplicationSettingsStore.RecordOpen(settings,
@@ -288,7 +298,36 @@ public sealed class ProjectManagementTests : IDisposable
         var recent = Assert.Single(reloaded.RecentProjects);
         Assert.Equal("Saved project", recent.Name);
         Assert.Equal(projectPath, recent.FilePath);
+        Assert.Equal("bookmark", reloaded.Bookmarks["template"]);
+        Assert.Equal("Preview", reloaded.Workspace.LayoutMode);
+        Assert.Equal(320, reloaded.Workspace.SidebarWidth);
+        Assert.Equal(360, reloaded.Workspace.ExplorerHeight);
+        Assert.Equal(410, reloaded.Workspace.EditorColumnWidth);
         Assert.True(File.Exists(settingsPath));
+    }
+
+    [Fact]
+    public async Task LegacySettingsWithoutWorkspacePreferencesUseDefaults()
+    {
+        var settingsPath = Path.Combine(_root, "legacy-settings.json");
+        await File.WriteAllTextAsync(settingsPath, """{"RecentProjects":[],"Bookmarks":{}}""");
+
+        var settings = await new ApplicationSettingsStore(settingsPath).LoadAsync();
+
+        Assert.Equal("Split", settings.Workspace.LayoutMode);
+        Assert.Equal(260, settings.Workspace.SidebarWidth);
+        Assert.Equal(280, settings.Workspace.ExplorerHeight);
+        Assert.Null(settings.Workspace.EditorColumnWidth);
+    }
+
+    [Fact]
+    public async Task InvalidWorkspacePreferencesAreRejected()
+    {
+        var settingsPath = Path.Combine(_root, "invalid-settings.json");
+        await File.WriteAllTextAsync(settingsPath,
+            """{"RecentProjects":[],"Bookmarks":{},"Workspace":{"LayoutMode":"Unknown","SidebarWidth":260,"ExplorerHeight":280}}""");
+
+        await Assert.ThrowsAsync<JsonException>(() => new ApplicationSettingsStore(settingsPath).LoadAsync());
     }
 
     private static string ProjectJson(string title) => JsonSerializer.Serialize(new
