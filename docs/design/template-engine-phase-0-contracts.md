@@ -2,10 +2,10 @@
 
 ## Status and scope
 
-**Proposed for review, not yet approved or implemented.** The repository contains no specifications,
+**Approved on 2026-12-04; not yet implemented.** The repository contains no prior specifications,
 catalogue, or schemas for the five requested template IDs. The fields and behaviors below are therefore
-new proposals, not claims about existing specifications. Approval of this document is the Phase 0 exit
-gate. Changes may be made during review; do not start Phase 1 without separate approval.
+the approved Phase 0 proposals, not claims about pre-existing specifications. Phase 1 was separately
+authorized on 2026-12-04.
 
 This document defines version 1.0.0 of the five initial template contracts, the project migration,
 library and catalogue contracts, validation gates, and acceptance examples. It does not implement a
@@ -536,8 +536,8 @@ Invalid (two correct choices):
 
 ## 4. Phase 0 acceptance and decision record
 
-The contracts above are ready for review, not already agreed. Approving Phase 0 means approving or
-amending the five schemas, examples, behavior, migration and library/catalogue rules. In particular:
+The user approved Phase 0 on 2026-12-04. The approved scope includes the five schemas, examples,
+behavior, migration and library/catalogue rules. In particular:
 
 1. Confirm that these newly proposed fields and examples are acceptable in the absence of source
    specifications.
@@ -546,6 +546,4 @@ amending the five schemas, examples, behavior, migration and library/catalogue r
 4. Confirm quiz retries, scoring of unanswered questions, completion independent of score, and the
    proposed SCORM fields.
 
-After approval, update this document's status/decision record in the Phase 0 PR if needed. A separate
-explicit approval is required to begin Phase 1. No real-LMS behavior is claimed as verified by this
-design document.
+No real-LMS behavior is claimed as verified by this design document.

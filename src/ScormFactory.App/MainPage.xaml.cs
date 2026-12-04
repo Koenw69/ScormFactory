@@ -20,6 +20,7 @@ public partial class MainPage : ContentPage
     private readonly WorkspaceState _workspace = new();
     private readonly Dictionary<string, Editor> _pageContentEditors = new(StringComparer.Ordinal);
     private CancellationTokenSource? _previewRefreshCancellation;
+    private TemplateLibrary? _templateLibrary;
     private string? _templateFolder;
     private string? _latestIndex;
     private string? _latestFolder;
@@ -61,6 +62,11 @@ public partial class MainPage : ContentPage
         RefreshNavigation(resetSearch: true);
         RefreshCurrentInspectorView();
         Loaded += async (_, _) => await InitializeAsync();
+        Unloaded += (_, _) =>
+        {
+            _templateLibrary?.Dispose();
+            _templateLibrary = null;
+        };
     }
 
     private async Task InitializeAsync()
@@ -73,6 +79,16 @@ public partial class MainPage : ContentPage
                 ? "Template folder: not configured"
                 : $"Template folder: {template.Folder}";
             if (template.Error is not null) SetStatus(template.Error, isError: true);
+            _templateLibrary?.Dispose();
+            _templateLibrary = null;
+            if (template.Error is null && template.Folder is not null)
+            {
+                var library = new TemplateLibrary(template.Folder);
+                _templateLibrary = library;
+                var snapshot = await library.GetSnapshotAsync();
+                if (File.Exists(Path.Combine(template.Folder, "library.json")) && !snapshot.ScanSucceeded)
+                    SetStatus(string.Join(Environment.NewLine, snapshot.Errors), isError: true);
+            }
         }
         catch (Exception ex)
         {
@@ -583,6 +599,17 @@ public partial class MainPage : ContentPage
         TemplateInfoStatusLabel.Text = "Reading template information...";
         TemplateInfoIdLabel.Text = $"Template ID: {page.TemplateId}";
         var info = await _templateCatalog.GetInfoAsync(_templateFolder, page.TemplateId);
+        TemplateLibrarySnapshot? librarySnapshot = null;
+        string? libraryError = null;
+        if (_templateLibrary is not null && _templateFolder is not null &&
+            File.Exists(Path.Combine(_templateFolder, "library.json")))
+        {
+            try { librarySnapshot = await _templateLibrary.GetSnapshotAsync(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException or NotSupportedException)
+            {
+                libraryError = $"Template library cannot be read: {ex.Message}";
+            }
+        }
         var currentTemplateId = _workspace.CurrentProject?.Course.Pages
             .FirstOrDefault(item => item.Id == pageId)?.TemplateId;
         if (_workspace.SelectedPageId != pageId || currentTemplateId != page.TemplateId) return;
@@ -594,6 +621,21 @@ public partial class MainPage : ContentPage
         TemplateCatalogListLabel.Text = info.AvailableTemplateIds.Count > 0
             ? string.Join(", ", info.AvailableTemplateIds)
             : "No template HTML files found.";
+        if (librarySnapshot is not null)
+        {
+            var registered = librarySnapshot.Packages
+                .Where(package => package.Identity.Kind == "template" && package.Enabled && package.MetadataValid)
+                .Select(package => $"{package.Identity.Id}@{package.Identity.Version}")
+                .ToArray();
+            var diagnostics = librarySnapshot.Errors
+                .Concat(librarySnapshot.Packages.SelectMany(package => package.Errors)).ToArray();
+            TemplateCatalogListLabel.Text += Environment.NewLine +
+                $"Library discovery (not yet catalogue-eligible): {(registered.Length == 0 ? "none" : string.Join(", ", registered))}";
+            if (diagnostics.Length > 0)
+                TemplateCatalogListLabel.Text += Environment.NewLine + string.Join(Environment.NewLine, diagnostics);
+        }
+        if (libraryError is not null)
+            TemplateCatalogListLabel.Text += Environment.NewLine + libraryError;
         TemplateInfoStatusLabel.Text = info.Error ?? "Template information is based on the configured HTML file.";
     }
 
