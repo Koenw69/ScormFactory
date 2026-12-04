@@ -57,10 +57,22 @@ through a read-only absolute-path exception in the same plist; **change that pat
 setting**. If access is missing the app reports it instead of failing silently.
 (That exception is acceptable for direct distribution; the Mac App Store may reject it.)
 
+## Project files and recent projects
+
+Open a JSON project with **Open Project** instead of pasting it into the app. Projects are validated when
+opened; the selected file is the source of truth for learning content. Recent projects and their last-opened
+timestamps are stored in the local application data directory. Missing files are shown as unavailable, and
+removing a recent entry does not delete the project.
+
+The output folder is stored under the application-owned `projectSettings` section of the project JSON and
+saved to that same file when changed, for example `"projectSettings": { "outputFolder": "/path/to/output" }`.
+Existing project JSON without this section remains supported.
+Generation still creates a new version folder beneath the selected project-specific output folder.
+
 ## Running the two-page example
 
 1. Install the sample templates and set the template path (above), build and run the app.
-2. The editor is pre-filled with the sample JSON (`Samples/sample-course.json`). Click **Choose Output Folder**
+2. Open `Samples/sample-course.json` as a project and click **Choose Output Folder**
    (must not be the template folder or inside it).
 3. Click **Generate**, then **Create SCORM 1.2 ZIP**. **Open Course** previews the generated HTML; Next/Previous
    move between `index.html` and `summary.html`.

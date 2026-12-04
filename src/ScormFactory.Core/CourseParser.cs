@@ -39,6 +39,16 @@ public static class CourseParser
             if (schema is not null && schema != SupportedSchemaVersion)
                 errors.Add($"Unsupported schemaVersion '{schema}'. Supported version: {SupportedSchemaVersion}.");
 
+            if (root.TryGetProperty("projectSettings", out var settings))
+            {
+                if (settings.ValueKind != JsonValueKind.Object)
+                    errors.Add("'projectSettings' must be an object.");
+                else if (settings.TryGetProperty("outputFolder", out var output) &&
+                         (output.ValueKind != JsonValueKind.String ||
+                          string.IsNullOrWhiteSpace(output.GetString())))
+                    errors.Add("'projectSettings.outputFolder' must be a non-empty string.");
+            }
+
             string? title = null, identifier = null, language = null;
             if (TryGetObject(root, "course", "course", errors, out var course))
             {

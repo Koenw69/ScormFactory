@@ -15,6 +15,8 @@ public static class MauiProgram
         builder.Services.AddSingleton<IFolderAccess, FolderAccess>();
         builder.Services.AddSingleton<IFileOpener, FileOpener>();
         builder.Services.AddSingleton<TemplateFolderProvider>();
+        builder.Services.AddSingleton<ProjectAccess>();
+        builder.Services.AddSingleton<ScormFactory.Core.ProjectStore>();
         builder.Services.AddSingleton<ScormFactory.Core.CourseGenerator>();
         builder.Services.AddSingleton<MainPage>();
         return builder.Build();
