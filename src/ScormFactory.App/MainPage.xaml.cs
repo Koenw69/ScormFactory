@@ -21,7 +21,7 @@ public partial class MainPage : ContentPage
     private readonly List<string> _retiredPreviewDirectories = new();
     private readonly WorkspaceState _workspace = new();
     private readonly IdeWorkspaceState _ideWorkspace = new();
-    private readonly FileTextDocumentStore _fileDocumentStore = new();
+    private readonly DraftDocumentStore _draftDocuments = new();
     private readonly TemplateLibrarySession _templateLibrarySession = new();
     private readonly Dictionary<string, Editor> _pageContentEditors = new(StringComparer.Ordinal);
     private CancellationTokenSource? _previewRefreshCancellation;
@@ -50,6 +50,11 @@ public partial class MainPage : ContentPage
     private bool _windowCloseAuthorized;
     private bool _windowClosePromptInProgress;
     private TemplateLibrary? _templateLibrary => _templateLibrarySession.Library;
+    private string AuthoringDraftRoot => Path.Combine(FileSystem.AppDataDirectory, "authoring-drafts");
+
+    private IEnumerable<string> ProtectedAuthoringRoots =>
+        new[] { _templateLibraryFolder, _templateFolder, _workspace.CurrentProject?.Folder }
+            .OfType<string>();
 
     public MainPage(
         CourseGenerator generator, IFolderAccess folders, IFileOpener opener,
@@ -168,8 +173,17 @@ public partial class MainPage : ContentPage
             : $"Template Library: {_templateLibraryFolder}";
 
     private void OnCourseWorkspace(object? sender, EventArgs e) => SetIdeWorkspace(IdeWorkspace.Course);
-    private void OnTemplateWorkspace(object? sender, EventArgs e) => SetIdeWorkspace(IdeWorkspace.Template);
-    private void OnComponentWorkspace(object? sender, EventArgs e) => SetIdeWorkspace(IdeWorkspace.Component);
+    private async void OnTemplateWorkspace(object? sender, EventArgs e)
+    {
+        SetIdeWorkspace(IdeWorkspace.Template);
+        await CheckActiveAuthoringDocumentAsync();
+    }
+
+    private async void OnComponentWorkspace(object? sender, EventArgs e)
+    {
+        SetIdeWorkspace(IdeWorkspace.Component);
+        await CheckActiveAuthoringDocumentAsync();
+    }
 
     private void SetIdeWorkspace(IdeWorkspace workspace)
     {
@@ -214,22 +228,18 @@ public partial class MainPage : ContentPage
         {
             var file = await FilePicker.Default.PickAsync(new PickOptions
             {
-                PickerTitle = "Open a text document"
+                PickerTitle = "Create a draft from a text document"
             });
             if (file is null) return;
             if (string.IsNullOrWhiteSpace(file.FullPath))
-                throw new IOException("The selected file does not have a writable local path.");
+                throw new IOException("The selected file does not have a local path.");
 
             var path = Path.GetFullPath(file.FullPath);
             await _projectAccess.RememberAccessAsync(path);
-            var existing = documents.Documents.FirstOrDefault(document =>
-                string.Equals(document.Id, path, OperatingSystem.IsWindows()
-                    ? StringComparison.OrdinalIgnoreCase
-                    : StringComparison.Ordinal));
-            var document = existing ?? await _fileDocumentStore.OpenAsync(path);
+            var document = await _draftDocuments.CreateAsync(path, AuthoringDraftRoot, ProtectedAuthoringRoots);
             documents.Open(document);
             RenderAuthoringWorkspace();
-            SetStatus($"Opened document: {path}");
+            SetStatus($"Created draft from {path}. Saves affect only {document.FilePath}.");
         }
         catch (Exception ex)
         {
@@ -245,8 +255,8 @@ public partial class MainPage : ContentPage
         AuthoringExplorerHeading.Text = isTemplate ? "Template Explorer" : "Component Explorer";
         AuthoringWorkspaceTitle.Text = isTemplate ? "Template Designer" : "Component Designer";
         AuthoringWorkspaceSummary.Text = isTemplate
-            ? "Open a text document to edit it. Package discovery and management are planned for Phase 2."
-            : "Open a text document to edit it. Component discovery and management are planned for Phase 4.";
+            ? "Open a file to create a draft copy. Template package management is planned for Phase 2."
+            : "Open a file to create a draft copy. Component package management is planned for Phase 4.";
 
         AuthoringDocumentList.Children.Clear();
         AuthoringDocumentTabs.Children.Clear();
@@ -262,10 +272,11 @@ public partial class MainPage : ContentPage
                     HorizontalOptions = LayoutOptions.Fill,
                     BackgroundColor = document.Id == documents.ActiveDocumentId
                         ? Color.FromArgb("#D7E5FF") : Colors.Transparent,
-                    Command = new Command(() =>
+                    Command = new Command(async () =>
                     {
                         documents.Select(document.Id);
                         RenderAuthoringWorkspace();
+                        await CheckActiveAuthoringDocumentAsync();
                     })
                 };
                 AuthoringDocumentList.Children.Add(select);
@@ -287,10 +298,11 @@ public partial class MainPage : ContentPage
                     FontSize = 11,
                     Padding = new Thickness(8, 3),
                     BackgroundColor = Colors.Transparent,
-                    Command = new Command(() =>
+                    Command = new Command(async () =>
                     {
                         documents.Select(document.Id);
                         RenderAuthoringWorkspace();
+                        await CheckActiveAuthoringDocumentAsync();
                     })
                 };
                 var close = new Button
@@ -309,6 +321,8 @@ public partial class MainPage : ContentPage
         }
 
         var active = documents?.ActiveDocument;
+        if (active is not null)
+            active.SetDiagnostics(TextDocumentValidation.Validate(active));
         if (reloadEditor)
         {
             _loadingAuthoringEditor = true;
@@ -320,10 +334,10 @@ public partial class MainPage : ContentPage
         AuthoringWorkspaceStatus.Text = active is null
             ? "No document open"
             : $"{(active.IsDirty ? "Unsaved" : "Saved")} — {active.Language}";
-        AuthoringWorkspaceSummary.Text = active?.Id ??
+        AuthoringWorkspaceSummary.Text = active is not null ? $"Draft: {active.Id}" :
             (isTemplate
-                ? "Open a text document to edit it. Package discovery and management are planned for Phase 2."
-                : "Open a text document to edit it. Component discovery and management are planned for Phase 4.");
+                ? "Open a file to create a draft copy. Template package management is planned for Phase 2."
+                : "Open a file to create a draft copy. Component package management is planned for Phase 4.");
         AuthoringDocumentEditor.IsEnabled = active is not null && !_workspace.IsBusy;
         AuthoringSearchEntry.IsEnabled = active is not null && !_workspace.IsBusy;
         AuthoringReplaceEntry.IsEnabled = active is not null && !_workspace.IsBusy;
@@ -347,6 +361,27 @@ public partial class MainPage : ContentPage
         UpdateCommandState();
     }
 
+    private async Task CheckActiveAuthoringDocumentAsync()
+    {
+        var documents = _ideWorkspace.ActiveDocumentWorkspace;
+        if (documents?.ActiveDocument is not FileTextDocumentSession document) return;
+        try
+        {
+            DraftDocumentStore.ValidateDraftPath(document.FilePath, AuthoringDraftRoot, ProtectedAuthoringRoots);
+            var changed = await document.CheckForExternalChangesAsync();
+            if (!ReferenceEquals(_ideWorkspace.ActiveDocumentWorkspace, documents) ||
+                !ReferenceEquals(documents.ActiveDocument, document))
+                return;
+            RenderAuthoringWorkspace(reloadEditor: false);
+            if (changed)
+                SetStatus($"Draft changed outside the editor: {document.FilePath}", isError: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetStatus($"Could not check the draft for external changes: {ex.Message}", isError: true);
+        }
+    }
+
     private void OnAuthoringDocumentTextChanged(object? sender, TextChangedEventArgs e)
     {
         var document = _ideWorkspace.ActiveDocumentWorkspace?.ActiveDocument;
@@ -355,6 +390,18 @@ public partial class MainPage : ContentPage
         document.Text = e.NewTextValue ?? string.Empty;
         document.SetDiagnostics(Array.Empty<TextDocumentDiagnostic>());
         RenderAuthoringWorkspace(reloadEditor: false);
+    }
+
+    private void OnAuthoringDiagnosticTapped(object? sender, TappedEventArgs e)
+    {
+        var document = _ideWorkspace.ActiveDocumentWorkspace?.ActiveDocument;
+        var diagnostic = document?.Diagnostics.FirstOrDefault();
+        if (document is null || diagnostic is null) return;
+        var offset = TextDocumentValidation.GetTextOffset(document.Text, diagnostic);
+        if (offset is null) return;
+        AuthoringDocumentEditor.CursorPosition = offset.Value;
+        AuthoringDocumentEditor.SelectionLength = 0;
+        AuthoringDocumentEditor.Focus();
     }
 
     private void OnAuthoringSearchChanged(object? sender, TextChangedEventArgs e) =>
@@ -434,7 +481,7 @@ public partial class MainPage : ContentPage
         SetBusy(true);
         try
         {
-            await _projectAccess.RestoreAccessAsync(fileDocument.FilePath);
+            DraftDocumentStore.ValidateDraftPath(fileDocument.FilePath, AuthoringDraftRoot, ProtectedAuthoringRoots);
             if (await fileDocument.CheckForExternalChangesAsync())
             {
                 var choice = await DisplayActionSheet(
@@ -442,6 +489,12 @@ public partial class MainPage : ContentPage
                     "Cancel", null, "Reload", "Compare", "Keep Editing");
                 if (choice == "Reload")
                 {
+                    if (!await DisplayAlert(
+                            "Discard editor changes?",
+                            $"Reloading {Path.GetFileName(fileDocument.FilePath)} discards its unsaved editor changes.",
+                            "Discard and Reload", "Cancel"))
+                        return false;
+                    DraftDocumentStore.ValidateDraftPath(fileDocument.FilePath, AuthoringDraftRoot, ProtectedAuthoringRoots);
                     await fileDocument.ReloadAsync();
                     RenderAuthoringWorkspace();
                     SetStatus($"Reloaded external changes from: {fileDocument.FilePath}");
@@ -450,10 +503,12 @@ public partial class MainPage : ContentPage
                 if (choice == "Compare")
                 {
                     var diskText = await fileDocument.ReadExternalTextAsync();
-                    StatusEditor.Text =
-                        $"EDITOR BUFFER — {fileDocument.FilePath}{Environment.NewLine}{fileDocument.Text}" +
-                        $"{Environment.NewLine}{Environment.NewLine}CURRENT FILE{Environment.NewLine}{diskText}";
-                    StatusLabel.Text = "Compare external changes in Status details; saving remains blocked.";
+                    await DisplayAlert(
+                        "Compare external changes",
+                        $"EDITOR BUFFER{Environment.NewLine}{fileDocument.Text}" +
+                        $"{Environment.NewLine}{Environment.NewLine}CURRENT FILE{Environment.NewLine}{diskText}",
+                        "Close");
+                    SetStatus("Saving remains blocked while the draft differs from the external file.");
                 }
                 else
                 {
@@ -462,6 +517,7 @@ public partial class MainPage : ContentPage
                 return false;
             }
 
+            DraftDocumentStore.ValidateDraftPath(fileDocument.FilePath, AuthoringDraftRoot, ProtectedAuthoringRoots);
             await fileDocument.SaveAsync();
             RenderAuthoringWorkspace();
             SetStatus($"Saved document: {fileDocument.FilePath}");

@@ -215,6 +215,14 @@ stable accessibility/test identifiers; the JSON search and editor expose accessi
 and unsaved status is distinguished by text and color. Syntax coloring is not available in this control
 and is deferred until a compatible editor can be validated for both supported desktop targets.
 
+The activity bar also offers Template and Component workspaces. In these early workspaces **Create Draft**
+copies a selected UTF-8 text file into the app's local authoring drafts; Save writes only that draft, not
+the original library or course project. Open tabs and unsaved edits remain in memory when switching
+workspaces. JSON and JSON Schema files receive JSON syntax diagnostics, not full package or schema
+validation. Draft package discovery, publishing, and designer preview are not yet implemented. The
+current plain-text control has no syntax highlighting; the proposed Windows WebView editor prototype
+and desktop checks remain pending.
+
 The embedded learner preview uses the same Core course renderer as export, with page navigation, explicit
 refresh, a short debounce after valid edits, desktop/tablet/mobile viewport widths, zoom, and an explicit
 Open in Browser action. Navigation inside the preview is limited to generated course pages and synchronizes
