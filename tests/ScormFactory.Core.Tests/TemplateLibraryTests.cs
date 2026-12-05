@@ -196,6 +196,57 @@ public sealed class TemplateLibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task LibrarySwitchIsTransactionalAcrossInvalidSelectionAndPersistenceFailure()
+    {
+        AddPackage("template", "local");
+        using var session = new TemplateLibrarySession();
+        await session.LoadAsync(_root);
+        var originalLibrary = session.Library;
+
+        var sampleRoot = Path.Combine(AppContext.BaseDirectory, "Samples", "TemplateLibrary");
+        var settings = new ApplicationSettings();
+        var settingsStore = new ApplicationSettingsStore(Path.Combine(_root, "app", "settings.json"));
+        await session.SwitchAsync(sampleRoot, settings, () => settingsStore.SaveAsync(settings));
+
+        Assert.Equal(Path.GetFullPath(sampleRoot), session.Root);
+        Assert.Equal(Path.GetFullPath(sampleRoot), settings.TemplateLibraryFolder);
+        Assert.NotSame(originalLibrary, session.Library);
+        Assert.Equal(Path.GetFullPath(sampleRoot), (await settingsStore.LoadAsync()).TemplateLibraryFolder);
+        Assert.True((await session.ReloadAsync()).ScanSucceeded);
+
+        var activeLibrary = session.Library;
+        var invalidRoot = Path.Combine(_root, "unavailable");
+        var saveCalls = 0;
+        await Assert.ThrowsAsync<InvalidDataException>(() => session.SwitchAsync(
+            invalidRoot,
+            settings,
+            () =>
+            {
+                saveCalls++;
+                return settingsStore.SaveAsync(settings);
+            }));
+
+        Assert.Equal(0, saveCalls);
+        Assert.Same(activeLibrary, session.Library);
+        Assert.Equal(Path.GetFullPath(sampleRoot), session.Root);
+        Assert.Equal(Path.GetFullPath(sampleRoot), settings.TemplateLibraryFolder);
+        Assert.Equal(Path.GetFullPath(sampleRoot), (await settingsStore.LoadAsync()).TemplateLibraryFolder);
+
+        var blocker = Path.Combine(_root, "not-a-directory");
+        File.WriteAllText(blocker, "block");
+        var failingStore = new ApplicationSettingsStore(Path.Combine(blocker, "settings.json"));
+        await Assert.ThrowsAsync<IOException>(() => session.SwitchAsync(
+            _root,
+            settings,
+            () => failingStore.SaveAsync(settings)));
+
+        Assert.Same(activeLibrary, session.Library);
+        Assert.Equal(Path.GetFullPath(sampleRoot), session.Root);
+        Assert.Equal(Path.GetFullPath(sampleRoot), settings.TemplateLibraryFolder);
+        Assert.Equal(Path.GetFullPath(sampleRoot), (await settingsStore.LoadAsync()).TemplateLibraryFolder);
+    }
+
+    [Fact]
     public async Task PathsAndDuplicateKeysAreRejected()
     {
         var directory = AddPackage("template", "unsafe");

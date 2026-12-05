@@ -18,10 +18,11 @@ public partial class MainPage : ContentPage
     private readonly SemaphoreSlim _previewWriteGate = new(1, 1);
     private readonly List<string> _retiredPreviewDirectories = new();
     private readonly WorkspaceState _workspace = new();
+    private readonly TemplateLibrarySession _templateLibrarySession = new();
     private readonly Dictionary<string, Editor> _pageContentEditors = new(StringComparer.Ordinal);
     private CancellationTokenSource? _previewRefreshCancellation;
-    private TemplateLibrary? _templateLibrary;
     private string? _templateFolder;
+    private string? _packagedLegacyTemplateFolder;
     private string? _templateLibraryFolder;
     private string? _latestIndex;
     private string? _latestFolder;
@@ -41,6 +42,7 @@ public partial class MainPage : ContentPage
     private bool _navigationReady;
     private bool _loadingEditor;
     private bool _preferencesReady;
+    private TemplateLibrary? _templateLibrary => _templateLibrarySession.Library;
 
     public MainPage(
         CourseGenerator generator, IFolderAccess folders, IFileOpener opener,
@@ -65,8 +67,7 @@ public partial class MainPage : ContentPage
         Loaded += async (_, _) => await InitializeAsync();
         Unloaded += (_, _) =>
         {
-            _templateLibrary?.Dispose();
-            _templateLibrary = null;
+            _templateLibrarySession.Dispose();
         };
     }
 
@@ -95,31 +96,29 @@ public partial class MainPage : ContentPage
             if (accessError is not null)
             {
                 _templateLibraryFolder = configuredFolder;
-                _templateFolder = ResolveLegacyTemplateFolder(
-                    configuredFolder, (await _templates.GetAsync()).Folder);
+                _packagedLegacyTemplateFolder = (await _templates.GetAsync()).Folder;
+                _templateFolder = ResolveLegacyTemplateFolder(configuredFolder, _packagedLegacyTemplateFolder);
                 UpdateTemplateFolderLabel();
                 SetStatus(accessError, isError: true);
             }
             else
             {
                 var legacyTemplate = await _templates.GetAsync();
+                _packagedLegacyTemplateFolder = legacyTemplate.Folder;
                 var template = configuredFolder is null
                     ? legacyTemplate
                     : await _templates.GetAsync(configuredFolder);
-                _templateFolder = ResolveLegacyTemplateFolder(configuredFolder, legacyTemplate.Folder);
+                _templateFolder = ResolveLegacyTemplateFolder(configuredFolder, _packagedLegacyTemplateFolder);
                 _templateLibraryFolder = template.Folder;
                 UpdateTemplateFolderLabel();
                 if (template.Error is not null)
                     SetStatus(template.Error, isError: true);
                 else if (configuredFolder is null && legacyTemplate.Error is not null)
                     SetStatus(legacyTemplate.Error, isError: true);
-                _templateLibrary?.Dispose();
-                _templateLibrary = null;
+                _templateLibrarySession.Dispose();
                 if (template.Error is null && _templateLibraryFolder is not null)
                 {
-                    var library = new TemplateLibrary(_templateLibraryFolder);
-                    _templateLibrary = library;
-                    var snapshot = await library.GetSnapshotAsync();
+                    var snapshot = await _templateLibrarySession.LoadAsync(_templateLibraryFolder);
                     if ((configuredFolder is not null ||
                          File.Exists(Path.Combine(_templateLibraryFolder, "library.json")) ||
                          Directory.Exists(Path.Combine(_templateLibraryFolder, "TemplateLibrary"))) && !snapshot.ScanSucceeded)
@@ -197,8 +196,6 @@ public partial class MainPage : ContentPage
 
     private async Task ChooseTemplateLibraryFolderAsync()
     {
-        TemplateLibrary? candidate = null;
-        var previousFolder = _projectAccess.Settings.TemplateLibraryFolder;
         try
         {
             var selected = await _folders.PickTemplateRootAsync();
@@ -208,28 +205,13 @@ public partial class MainPage : ContentPage
             if (folderInfo.Error is not null)
                 throw new IOException(folderInfo.Error);
 
-            candidate = new TemplateLibrary(path);
-            var snapshot = await candidate.GetSnapshotAsync();
-            EnsureUsableTemplateLibrary(snapshot);
-
-            await _projectAccess.RememberAccessAsync(path);
-            _projectAccess.Settings.TemplateLibraryFolder = path;
-            try
-            {
-                await _projectAccess.SaveAsync();
-            }
-            catch
-            {
-                _projectAccess.Settings.TemplateLibraryFolder = previousFolder;
-                throw;
-            }
-
-            var previousLibrary = _templateLibrary;
-            _templateLibrary = candidate;
-            candidate = null;
+            await _templateLibrarySession.SwitchAsync(
+                path,
+                _projectAccess.Settings,
+                _projectAccess.SaveAsync,
+                () => _projectAccess.RememberAccessAsync(path));
             _templateLibraryFolder = path;
-            _templateFolder = ResolveLegacyTemplateFolder(path, _templateFolder);
-            previousLibrary?.Dispose();
+            _templateFolder = ResolveLegacyTemplateFolder(path, _packagedLegacyTemplateFolder);
             UpdateTemplateFolderLabel();
             RefreshCurrentInspectorView();
             QueuePreviewRefresh();
@@ -241,7 +223,6 @@ public partial class MainPage : ContentPage
         }
         finally
         {
-            candidate?.Dispose();
             UpdateCommandState();
         }
     }
@@ -260,8 +241,7 @@ public partial class MainPage : ContentPage
         }
         try
         {
-            var snapshot = await _templateLibrary.ReloadAsync();
-            EnsureUsableTemplateLibrary(snapshot);
+            await _templateLibrarySession.ReloadAsync();
             RefreshCurrentInspectorView();
             QueuePreviewRefresh();
             SetStatus($"Template Library reloaded from: {_templateLibraryFolder}");
@@ -270,16 +250,6 @@ public partial class MainPage : ContentPage
         {
             SetStatus($"Could not reload the Template Library: {ex.Message}", isError: true);
         }
-    }
-
-    private static void EnsureUsableTemplateLibrary(TemplateLibrarySnapshot snapshot)
-    {
-        if (!snapshot.ScanSucceeded)
-            throw new InvalidDataException(string.Join(Environment.NewLine, snapshot.Errors));
-        if (!snapshot.Packages.Any(package =>
-                package.Identity.Kind == "template" && package.Enabled && package.MetadataValid))
-            throw new InvalidDataException(
-                "The folder does not contain an enabled, structurally valid template package.");
     }
 
     private async void OnNewProject(object? sender, EventArgs e)
