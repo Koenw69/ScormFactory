@@ -126,7 +126,10 @@ test('SCORM finish reports latest scores, counts unanswered pages wrong, and cle
 
 test('quiz state and SCORM session survive informational and legacy pages', () => {
   const store = new SessionStore();
+  const first = createCourse({ api: true, store, total: 1, pages: 'q1', pageKind: 'info' });
+  assert.equal(first.calls.filter(call => call[0] === 'initialize').length, 1);
   const quiz = createCourse({ api: true, store, total: 1, pages: 'q1' });
+  assert.equal(quiz.calls.some(call => call[0] === 'initialize'), false);
   quiz.select('yes');
   quiz.submit();
   const run = store.getItem('scorm12-quiz-run:course');

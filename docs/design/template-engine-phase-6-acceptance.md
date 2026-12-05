@@ -6,6 +6,10 @@ Updated: 2026-12-05
 
 - Core regression suite: 132 passed.
 - JavaScript interaction/runtime suite: 9 passed.
+- Chrome 158.0.8127.88: all 15 standard/minimal/extensive template fixtures loaded at 320, 768 and
+  1280 pixels without horizontal overflow. Checks included headings, navigation, image loading and
+  alternatives, accordion Enter operation, quiz validation/feedback, preview completion, and mock SCORM
+  initialize/completion/commit/finish and quiz score calls.
 - All five template fixtures, preview/export parity, generated course resources, ready-to-copy folder
   parity, and SCORM 1.2 ZIP packaging are covered by the Core tests.
 - Quiz runtime tests cover SCORM score/status/commit/finish behavior, retries, session persistence,

@@ -5,27 +5,27 @@
   "checks": {
     "javascript": {
       "passed": true,
-      "tool": "Playwright browser check",
-      "version": "HeadlessChrome 158.0.0.0",
-      "details": "Enter and Space toggled sections independently; content remained available when scripts were disabled."
+      "tool": "Chrome DevTools Protocol and Node.js test runner",
+      "version": "Chrome 158.0.8127.88 / Node.js 26.13.0",
+      "details": "Accordion Enter operation and preview completion checked for standard, minimal and extensive fixtures."
     },
     "accessibility": {
       "passed": true,
-      "tool": "Playwright browser check",
-      "version": "HeadlessChrome 158.0.0.0",
-      "details": "Named buttons, unique panel IDs, expanded states, Tab and Shift+Tab navigation, and visible keyboard focus were checked."
+      "tool": "Chrome DevTools Protocol",
+      "version": "Chrome 158.0.8127.88",
+      "details": "Document language, main heading, navigation, accordion expanded state and Enter operation checked."
     },
     "responsive": {
       "passed": true,
-      "tool": "Playwright browser check",
-      "version": "HeadlessChrome 158.0.0.0",
-      "details": "Sample sections displayed without horizontal overflow at 320, 768 and 1280 pixels."
+      "tool": "Chrome DevTools Protocol",
+      "version": "Chrome 158.0.8127.88",
+      "details": "Standard, minimal and extensive fixtures checked for horizontal overflow at 320, 768 and 1280 pixels."
     },
     "runtime": {
       "passed": true,
-      "tool": "Playwright mock SCORM API",
-      "version": "HeadlessChrome 158.0.0.0",
-      "details": "Mock SCORM 1.2 initialize, incomplete, completed, commit and finish calls succeeded. Real LMS acceptance has not been performed."
+      "tool": "Chrome DevTools Protocol and Node.js test runner",
+      "version": "Chrome 158.0.8127.88 / Node.js 26.13.0",
+      "details": "Mock SCORM initialization, completion, commit and finish calls checked in browser; runtime tests passed."
     }
   }
 }
