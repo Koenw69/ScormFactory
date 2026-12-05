@@ -42,6 +42,8 @@ public partial class MainPage : ContentPage
     private bool _navigationReady;
     private bool _loadingEditor;
     private bool _preferencesReady;
+    private bool _windowCloseAuthorized;
+    private bool _windowClosePromptInProgress;
     private TemplateLibrary? _templateLibrary => _templateLibrarySession.Library;
 
     public MainPage(
@@ -632,14 +634,67 @@ public partial class MainPage : ContentPage
 
     private async Task<bool> ConfirmUnsavedChangesAsync()
     {
-        if (!_workspace.HasUnsavedChanges) return true;
-        var choice = await DisplayActionSheet(
+        return await ConfirmUnsavedChangesAsync(
+            _workspace.HasUnsavedChanges,
             "This project has unsaved page or project settings changes. Save before continuing? " +
-            "Choose Cancel to return to editing.",
-            "Cancel", null, "Save", "Discard");
-        if (choice == "Save") return await SaveProjectAsync();
-        return choice == "Discard";
+            "Choose Cancel to return to editing.");
     }
+
+    private Task<bool> ConfirmUnsavedChangesAsync(bool hasUnsavedChanges, string message) =>
+        UnsavedChangesGuard.CanContinueAsync(
+            hasUnsavedChanges,
+            async () =>
+            {
+                var choice = await DisplayActionSheet(message, "Cancel", null, "Save", "Discard");
+                return choice switch
+                {
+                    "Save" => UnsavedChangesChoice.Save,
+                    "Discard" => UnsavedChangesChoice.Discard,
+                    _ => UnsavedChangesChoice.Cancel
+                };
+            },
+            SaveProjectAsync);
+
+    public async Task<bool> PrepareWindowCloseAsync()
+    {
+        if (_workspace.IsBusy)
+        {
+            SetStatus("Wait for the current operation to finish before closing.", isError: true);
+            return false;
+        }
+        if (_windowClosePromptInProgress)
+            return false;
+
+        _windowClosePromptInProgress = true;
+        try
+        {
+            _windowCloseAuthorized = await ConfirmUnsavedChangesAsync();
+            return _windowCloseAuthorized;
+        }
+        catch (Exception ex)
+        {
+            _windowCloseAuthorized = false;
+            SetStatus($"Could not confirm unsaved changes before closing: {ex.Message}", isError: true);
+            return false;
+        }
+        finally
+        {
+            _windowClosePromptInProgress = false;
+        }
+    }
+
+    public bool ConsumeWindowCloseAuthorization()
+    {
+        var authorized = _windowCloseAuthorized;
+        _windowCloseAuthorized = false;
+        return authorized;
+    }
+
+    public void ReportWindowCloseProtectionUnavailable() =>
+        SetStatus("Native window-close protection could not be initialized.", isError: true);
+
+    public void ReportWindowCloseFailure(Exception exception) =>
+        SetStatus($"Could not close the application safely: {exception.Message}", isError: true);
 
     private void RefreshNavigation(bool resetSearch = false)
     {
@@ -1078,14 +1133,10 @@ public partial class MainPage : ContentPage
 
     private async Task CloseDocumentAsync(PageDocument document)
     {
-        if (document.IsDirty || document.ValidationError is not null)
-        {
-            var choice = await DisplayActionSheet(
-                $"Save changes to {document.PageId} before closing? Choose Cancel to return to editing.",
-                "Cancel", null, "Save", "Discard");
-            if (choice == "Cancel" || choice is null) return;
-            if (choice == "Save" && !await SaveProjectAsync()) return;
-        }
+        if (!await ConfirmUnsavedChangesAsync(
+                document.IsDirty || document.ValidationError is not null,
+                $"Save changes to {document.PageId} before closing? Choose Cancel to return to editing."))
+            return;
         _workspace.CloseDocument(document.PageId);
         InvalidateValidation();
         RefreshNavigation();
@@ -1746,7 +1797,7 @@ public partial class MainPage : ContentPage
 
     private async void OnExit(object? sender, EventArgs e)
     {
-        if (await ConfirmUnsavedChangesAsync()) Application.Current?.Quit();
+        if (await PrepareWindowCloseAsync()) Application.Current?.Quit();
     }
 
     private void SetStatus(string message, bool isError = false)

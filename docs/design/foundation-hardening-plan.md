@@ -8,10 +8,10 @@
 
 - `ScormFactory.Core` owns file-based project parsing, validation, atomic/conflict-aware saves, the shared preview/export rendering pipeline, SCORM 1.2 packaging, and template-library discovery. The MAUI app owns project/workspace interaction and stores recent projects, bookmarks, and workspace preferences in local `settings.json`.
 - The versioned `TemplateLibrary` scanner accepts the configured folder itself as a library root or a parent containing a `TemplateLibrary` child. It supports explicit rescans, and `GetCatalogueJsonAsync` already filters for enabled templates, passing fixtures, and current recorded browser evidence.
-- Project schema versions `1.0` and `1.1` are supported. The workspace retains the last valid page JSON; saving is blocked while an open page has invalid JSON. Save/Discard/Cancel guards already cover new/open/close-project, exit-menu, and dirty document-tab close actions; failed project saves return a blocking result.
+- Project schema versions `1.0` and `1.1` are supported. The workspace retains the last valid page JSON; saving is blocked while an open page has invalid JSON. At the start of Phase 2, Save/Discard/Cancel guards covered new/open/close-project, exit-menu, and dirty document-tab close actions; failed project saves returned a blocking result.
 - Template-root settings currently come from packaged `Resources/Raw/templatesettings.json`. README instructions explicitly say to edit it and rebuild. Application settings have no template-root field, and the current UI has no settings or library-reload command.
 - The catalogue currently exports `formatVersion`, a snapshot fingerprint, and eligible template ID/version/name/description/schema/dependency identities. It does not include usage guidance, example content, dependency schemas/examples, or project-envelope/schema guidance needed by an external generator.
-- The Windows native title-bar close is documented as not intercepted. `App.xaml.cs` creates the MAUI window without a close guard. The MAUI app targets Windows and Mac Catalyst; Windows is the primary target.
+- Before Phase 2, the Windows native title-bar close was documented as not intercepted. The MAUI app targets Windows and Mac Catalyst; Windows is the primary target.
 
 ### Baseline checks (before implementation)
 
@@ -24,7 +24,7 @@
 
 1. **Template folder semantics:** Existing instructions configure a parent folder that contains legacy HTML templates and may contain `TemplateLibrary/`; the scanner also accepts a direct library root. The settings UI should retain both supported forms. Legacy projects continue to resolve their HTML files from the selected root/parent when present, or from the packaged legacy-template location otherwise. Validation must scan a candidate library before committing the new setting; an invalid candidate must not replace the saved or active configuration. On Mac Catalyst, any chosen path also needs valid user-selected folder authorization; this plan does not expand unrelated Mac Catalyst behavior.
 2. **Application vs project settings:** The root belongs in the existing local application settings store, not project JSON. Existing settings without the new optional field must continue loading and use the packaged per-platform setting as a migration fallback.
-3. **Close interception:** The MAUI window lifecycle does not currently cancel native close. Phase 2 must verify a cancellable Windows/WinUI close hook and gate the behavior with a Windows smoke test. If the supported lifecycle cannot reliably defer close for the asynchronous Save/Discard/Cancel prompt, document that limitation and stop for approval of a safe alternative rather than claiming the acceptance criterion is met.
+3. **Close interception:** Windows uses the cancellable WinUI `AppWindow.Closing` event. The handler cancels the immediate close before awaiting the shared Save/Discard/Cancel workflow, then closes the native window only after approval. Mac Catalyst native window-close interception remains out of scope; use **File > Exit** for the protected exit flow there. The Windows title-bar behavior still requires a Windows smoke test.
 4. **Catalogue completeness:** The current contract has correct eligibility filtering but lacks enough context for an AI agent to construct projects. Extend it additively while retaining existing fields and their meanings. Include template and required-component schemas/examples, exact pinned identities, supported project schema versions and page/project shape guidance, and usage text when available. Clearly identify validation records as author-recorded evidence, not independent certification. Emit no local paths, credentials, or application settings.
 5. **Desktop verification:** A Linux test run cannot establish native window-close behavior, folder-picker behavior, or Windows rendering/export behavior. These need explicit Windows manual checks; they must remain reported as unverified until run.
 
@@ -41,6 +41,7 @@
 ### Phase 2 — Unsaved Changes Protection
 
 - Route new/open/close-project, File > Exit, document-tab close, and native Windows close through one Save/Discard/Cancel decision path.
+- Intercept the Windows title-bar close with WinUI `AppWindow.Closing`; document File > Exit as the safe alternative for Mac Catalyst.
 - Ensure Cancel blocks the operation and a failed or invalid-JSON save blocks it. Preserve atomic saves, external-file-change detection, last-valid JSON behavior, and the existing buffer/preview behavior.
 - Add focused automated coverage for dirty-state decisions and failed-save/invalid-JSON blocking, reusing or extracting testable workspace-level behavior rather than adding UI-only test infrastructure unnecessarily.
 - Windows smoke-test title-bar close for Save, Discard, Cancel, and failed saves. If the native lifecycle cannot safely intercept close, record the limitation and request approval for the fallback before claiming completion.
