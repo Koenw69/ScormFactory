@@ -120,6 +120,40 @@ public partial class MainPage : ContentPage
         UpdateCommandState();
     }
 
+    private async void OnNewProject(object? sender, EventArgs e)
+    {
+        if (_workspace.IsBusy || !await ConfirmUnsavedChangesAsync()) return;
+        SetBusy(true);
+        string? createdPath = null;
+        try
+        {
+            var customer = await DisplayPromptAsync("New project", "Customer name:");
+            if (customer is null) return;
+            var name = await DisplayPromptAsync("New project", "Project name (without .json):");
+            if (name is null) return;
+            if (_templateFolder is null)
+                throw new IOException("The template folder must be configured before creating projects.");
+            var factoryFolder = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(_templateFolder)))
+                ?? throw new IOException("The configured template folder has no parent folder.");
+            var initial = Path.Combine(factoryFolder, "Projects");
+            if (!Directory.Exists(initial))
+                throw new DirectoryNotFoundException($"The Projects folder is missing: {initial}. Copy the supplied SCORM Factory folder first.");
+            var root = await _folders.PickProjectsRootAsync(initial);
+            if (root is null) return;
+            await _projectAccess.RememberAccessAsync(root);
+            var project = await _projects.CreateAsync(root, customer, name);
+            createdPath = project.FilePath;
+            await LoadProjectAsync(project.FilePath, remember: true, confirmSwitch: false);
+        }
+        catch (Exception ex)
+        {
+            SetStatus(createdPath is null
+                ? $"Could not create project: {ex.Message}"
+                : $"Project created at {createdPath}, but could not be opened: {ex.Message}", isError: true);
+        }
+        finally { SetBusy(false); }
+    }
+
     private async void OnOpenProject(object? sender, EventArgs e)
     {
         try
@@ -142,16 +176,17 @@ public partial class MainPage : ContentPage
         }
     }
 
-    private async Task LoadProjectAsync(string path, bool remember)
+    private async Task LoadProjectAsync(string path, bool remember, bool confirmSwitch = true)
     {
         if (_workspace.CurrentProject is not null)
         {
             if (string.Equals(Path.GetFullPath(path), _workspace.CurrentProject.FilePath, StringComparison.OrdinalIgnoreCase))
                 return;
-            if (!await ConfirmUnsavedChangesAsync()) return;
+            if (confirmSwitch && !await ConfirmUnsavedChangesAsync()) return;
         }
         if (remember) await _projectAccess.RememberAccessAsync(path);
         else await _projectAccess.RestoreAccessAsync(path);
+        ProjectStore.ValidateLocation(path);
         if (!File.Exists(path))
             throw new FileNotFoundException($"Project file is missing or has moved: {path}", path);
         var project = await _projects.OpenAsync(path);
@@ -407,21 +442,18 @@ public partial class MainPage : ContentPage
         SetBusy(true);
         try
         {
-            var fileName = Path.GetFileName(project.FilePath);
-            using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(project.Json));
-            var result = await FileSaver.Default.SaveAsync(project.Folder, fileName, stream);
-            if (!result.IsSuccessful)
+            var name = await DisplayPromptAsync("Save As", "New project file name (without .json):");
+            if (name is null) return;
+            if (OperatingSystem.IsMacCatalyst())
             {
-                if (result.Exception is not null) throw result.Exception;
-                SetStatus("Save As was cancelled.");
-                return;
+                var folder = await _folders.PickProjectsRootAsync(project.Folder);
+                if (folder is null) return;
+                if (!string.Equals(Path.GetFullPath(folder), Path.GetFullPath(project.Folder), StringComparison.Ordinal))
+                    throw new IOException("Select the current customer folder so that project media remains available.");
+                await _projectAccess.RememberAccessAsync(folder);
             }
-            if (string.IsNullOrWhiteSpace(result.FilePath))
-                throw new IOException("The save dialog did not return a project file path.");
-
-            var path = Path.GetFullPath(result.FilePath);
-            await _projectAccess.RememberAccessAsync(path);
-            var savedProject = await _projects.OpenAsync(path);
+            var savedProject = await _projects.SaveCopyAsync(project, name);
+            await _projectAccess.RememberAccessAsync(savedProject.FilePath);
             _workspace.RebindSavedProject(savedProject);
             InvalidateValidation();
             WorkspaceTitleLabel.Text = $"Workspace — {savedProject.Name}";
@@ -1451,6 +1483,7 @@ public partial class MainPage : ContentPage
         FindNextButton.IsEnabled = hasDocument && !_workspace.IsBusy;
         ProjectTree.IsEnabled = PageSearch.IsEnabled = PageList.IsEnabled = DocumentTabs.IsEnabled = !_workspace.IsBusy;
         var canGenerate = hasProject && _templateFolder is not null && !_workspace.IsBusy;
+        NewProjectButton.IsEnabled = NewProjectMenuItem.IsEnabled = !_workspace.IsBusy;
         OpenProjectButton.IsEnabled = OpenProjectMenuItem.IsEnabled = !_workspace.IsBusy;
         CloseProjectButton.IsEnabled = CloseProjectMenuItem.IsEnabled = hasProject && !_workspace.IsBusy;
         SaveButton.IsEnabled = SaveMenuItem.IsEnabled = hasProject && _workspace.HasUnsavedChanges && !_workspace.IsBusy;

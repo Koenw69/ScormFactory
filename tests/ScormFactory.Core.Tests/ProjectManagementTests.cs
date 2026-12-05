@@ -13,6 +13,54 @@ public sealed class ProjectManagementTests : IDisposable
     public void Dispose() => Directory.Delete(_root, true);
 
     [Fact]
+    public async Task NewProjectsCreateAndReuseCustomerFoldersWithoutOverwriting()
+    {
+        var root = Path.Combine(_root, "Projects");
+        Directory.CreateDirectory(root);
+        var first = await _projects.CreateAsync(root, "Customer A", "Project 1");
+        var second = await _projects.CreateAsync(root, "Customer A", "Project 2");
+        Assert.Equal(Path.Combine(root, "Customer A", "Project 1.json"), first.FilePath);
+        Assert.Equal("Project 2", second.Course.Title);
+        Assert.Equal("INF-01", first.Course.Pages[0].TemplateId);
+        ProjectStore.ValidateLocation(first.FilePath);
+        var before = await File.ReadAllTextAsync(first.FilePath);
+        await Assert.ThrowsAsync<IOException>(() => _projects.CreateAsync(root, "Customer A", "Project 1"));
+        Assert.Equal(before, await File.ReadAllTextAsync(first.FilePath));
+        var copy = await _projects.SaveCopyAsync(first, "Copy");
+        Assert.Equal(first.Json, copy.Json);
+        Assert.Equal(Path.Combine(root, "Customer A", "Copy.json"), copy.FilePath);
+    }
+
+    [Theory]
+    [InlineData("../other", "project")]
+    [InlineData("customer", "../project")]
+    [InlineData("customer", "CON")]
+    [InlineData("customer", "project.")]
+    [InlineData("customer", " ")]
+    public async Task NewProjectsRejectUnsafeNames(string customer, string name)
+    {
+        var root = Path.Combine(_root, "Projects");
+        Directory.CreateDirectory(root);
+        await Assert.ThrowsAsync<ArgumentException>(() => _projects.CreateAsync(root, customer, name));
+        Assert.Empty(Directory.GetFileSystemEntries(root));
+    }
+
+    [Fact]
+    public async Task ProjectLocationsRequireProjectsCustomerAndRejectLinkedCustomers()
+    {
+        var root = Path.Combine(_root, "Projects");
+        Directory.CreateDirectory(root);
+        Assert.Throws<IOException>(() => ProjectStore.ValidateLocation(Path.Combine(_root, "course.json")));
+        await Assert.ThrowsAsync<ArgumentException>(() => _projects.CreateAsync(_root, "Customer", "Course"));
+        if (OperatingSystem.IsWindows()) return;
+        var target = Path.Combine(_root, "outside");
+        Directory.CreateDirectory(target);
+        Directory.CreateSymbolicLink(Path.Combine(root, "linked"), target);
+        await Assert.ThrowsAsync<IOException>(() => _projects.CreateAsync(root, "linked", "Course"));
+        Assert.Empty(Directory.GetFileSystemEntries(target));
+    }
+
+    [Fact]
     public async Task OutputFolderSavePreservesLearningContentAndReloads()
     {
         var path = Path.Combine(_root, "course.json");

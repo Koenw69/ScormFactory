@@ -1,0 +1,7 @@
+{
+  "title": "Example",
+  "body": "Observe the image.",
+  "image": {
+    "src": "media/example.png"
+  }
+}

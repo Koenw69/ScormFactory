@@ -1,0 +1,9 @@
+{
+  "title": "Workspace details",
+  "body": "Observe the layout, the materials on the desk, and how the different elements are arranged.\n\nUse the caption as additional context.",
+  "image": {
+    "src": "media/workspace-detail.png",
+    "alt": "A desk with a notebook, lamp, and laptop",
+    "caption": "An example workspace arranged for a lesson."
+  }
+}

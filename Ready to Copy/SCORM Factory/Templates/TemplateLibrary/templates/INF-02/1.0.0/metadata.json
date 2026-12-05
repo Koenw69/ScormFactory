@@ -1,0 +1,23 @@
+{
+  "formatVersion": "1.0",
+  "kind": "template",
+  "id": "INF-02",
+  "version": "1.0.0",
+  "name": "TextImageLeft",
+  "description": "Responsive text content with an image to its left at wide viewports.",
+  "enabled": true,
+  "files": {
+    "html": "page.sbn",
+    "schema": "schema.json",
+    "thumbnail": "thumbnail.svg",
+    "examples": {
+      "standard": "examples/standard.json",
+      "minimal": "examples/minimal.json",
+      "extensive": "examples/extensive.json",
+      "invalid": "tests/invalid.json"
+    }
+  },
+  "dependencies": [
+    { "kind": "component", "id": "image", "version": "1.0.0" }
+  ]
+}

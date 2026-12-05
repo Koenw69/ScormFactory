@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "1.0",
+  "course": {
+    "title": "My First Course",
+    "identifier": "my-first-course",
+    "language": "en"
+  },
+  "pages": [
+    {
+      "id": "introduction",
+      "templateId": "text-page",
+      "content": {
+        "title": "Welcome",
+        "introduction": "This is the first page.",
+        "body": "Click Next to continue to the second page."
+      }
+    },
+    {
+      "id": "summary",
+      "templateId": "text-page",
+      "content": {
+        "title": "Summary",
+        "introduction": "You have reached the second page.",
+        "body": "You can return to the first page or finish the course."
+      }
+    }
+  ]
+}

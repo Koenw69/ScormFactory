@@ -1,0 +1,16 @@
+{
+  "formatVersion": "1.0",
+  "kind": "component",
+  "id": "steps",
+  "version": "1.0.0",
+  "name": "Ordered process steps",
+  "description": "An ordered list of titled text steps.",
+  "enabled": true,
+  "files": {
+    "html": "steps.sbn",
+    "schema": "schema.json",
+    "example": "example.json",
+    "css": ["steps.css", "shared.css"]
+  },
+  "dependencies": []
+}

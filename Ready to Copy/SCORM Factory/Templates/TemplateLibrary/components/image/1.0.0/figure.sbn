@@ -1,0 +1,4 @@
+<figure class="image-figure">
+  <img src="{{ content.src }}" alt="{{ content.alt }}">
+  {{ if content.caption }}<figcaption>{{ content.caption }}</figcaption>{{ end }}
+</figure>
