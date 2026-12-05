@@ -69,8 +69,10 @@ and SCORM 1.2 export remain regression constraints.
 
 ### Baseline automated checks
 
-- `dotnet test tests/ScormFactory.Core.Tests/ScormFactory.Core.Tests.csproj --no-restore` completed
-  successfully before this documentation change.
+- The initial `dotnet test tests/ScormFactory.Core.Tests/ScormFactory.Core.Tests.csproj --no-restore`
+  command exited successfully but did **not** run tests because restored test dependencies were absent.
+  It is not a valid pre-change baseline. After dependencies were restored during Phase 1 work, the Core
+  suite ran and passed **148/148**, including the new Phase 1 tests; this is not a pre-change result.
 - `node --test tests/*.test.mjs` passed: **9/9**.
 - The solution-level MAUI build/test and Windows application smoke tests are platform/workload
   dependent. The Foundation Hardening plan records a prior solution run blocked by missing MAUI
