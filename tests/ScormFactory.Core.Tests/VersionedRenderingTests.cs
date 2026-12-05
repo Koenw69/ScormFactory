@@ -223,6 +223,98 @@ public sealed class VersionedRenderingTests : IDisposable
         Assert.NotNull(archive.GetEntry("theme.css"));
     }
 
+    [Fact]
+    public async Task TemplateAuthoringPreviewUsesUnsavedOverlayAndMatchesCourseRenderer()
+    {
+        using var library = new TemplateLibrary(_library);
+        var snapshot = await library.GetSnapshotAsync();
+        var source = Assert.Single(snapshot.Packages.Where(package =>
+            package.Identity.Kind == "template" && package.Identity.Id == "INF-01"));
+        var draftStore = new TemplatePackageDraftStore(Path.Combine(_root, "drafts"));
+        var draft = await draftStore.CreateWorkingCopyAsync(source.Directory, source.Identity);
+        var workingContents = draft.Files.ToDictionary(
+            path => path,
+            path => File.ReadAllText(Path.Combine(draft.Directory, path)),
+            StringComparer.Ordinal);
+        var content = System.Text.Encoding.UTF8.GetString(
+            source.FileContents[source.Files["examples.standard"][0]].AsSpan());
+        var context = new TemplateAuthoringPreviewContext(
+            "Course", "course", "en", "one", "Page 1 of 1", "0", "");
+        var service = new TemplateAuthoringPreviewService();
+
+        var preview = service.Render(snapshot, draft.Directory, draft.Identity, workingContents, content,
+            _root, context);
+        var course = await new CourseRenderService().RenderAsync(
+            Project(content), null, projectFolder: _root, templateLibraryFolder: _library);
+
+        Assert.True(preview.Success, string.Join("; ", preview.Diagnostics));
+        Assert.True(course.Success, string.Join("; ", course.Errors));
+        Assert.Equal(course.Pages[0].Html, preview.Html);
+
+        var htmlPath = source.Files["html"][0];
+        var originalDraftHtml = workingContents[htmlPath];
+        var originalLibraryHtml = await File.ReadAllTextAsync(Path.Combine(source.Directory, htmlPath));
+        workingContents[htmlPath] = originalDraftHtml.Replace(
+            "{{ content.title }}", "Unsaved {{ content.title }}", StringComparison.Ordinal);
+
+        var overlaid = service.Render(snapshot, draft.Directory, draft.Identity, workingContents, content,
+            _root, context);
+
+        Assert.True(overlaid.Success, string.Join("; ", overlaid.Diagnostics));
+        Assert.Contains("Unsaved Welcome", overlaid.Html);
+        Assert.Equal(originalDraftHtml, await File.ReadAllTextAsync(Path.Combine(draft.Directory, htmlPath)));
+        Assert.Equal(originalLibraryHtml, await File.ReadAllTextAsync(Path.Combine(source.Directory, htmlPath)));
+
+        var invalid = service.Render(snapshot, draft.Directory, draft.Identity, workingContents, "{", _root, context);
+        Assert.False(invalid.Success);
+        Assert.Null(invalid.Html);
+        Assert.Contains(invalid.Diagnostics, diagnostic => diagnostic.Contains("Preview JSON is invalid", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task TemplateAuthoringPreviewValidatesAllFixtures()
+    {
+        using var library = new TemplateLibrary(_library);
+        var snapshot = await library.GetSnapshotAsync();
+        var source = Assert.Single(snapshot.Packages.Where(package =>
+            package.Identity.Kind == "template" && package.Identity.Id == "INF-01"));
+        var draft = await new TemplatePackageDraftStore(Path.Combine(_root, "drafts"))
+            .CreateWorkingCopyAsync(source.Directory, source.Identity);
+        var workingContents = draft.Files.ToDictionary(
+            path => path,
+            path => File.ReadAllText(Path.Combine(draft.Directory, path)),
+            StringComparer.Ordinal);
+
+        var diagnostics = new TemplateAuthoringPreviewService().ValidateFixtures(
+            snapshot, draft.Directory, draft.Identity, workingContents);
+
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
+    public async Task TemplateAuthoringPreviewResolvesMediaFromThePackageWithoutAProject()
+    {
+        using var library = new TemplateLibrary(_library);
+        var snapshot = await library.GetSnapshotAsync();
+        var source = Assert.Single(snapshot.Packages.Where(package =>
+            package.Identity.Kind == "template" && package.Identity.Id == "INF-02"));
+        var draft = await new TemplatePackageDraftStore(Path.Combine(_root, "drafts"))
+            .CreateWorkingCopyAsync(source.Directory, source.Identity);
+        var workingContents = draft.Files.ToDictionary(
+            path => path,
+            path => File.ReadAllText(Path.Combine(draft.Directory, path)),
+            StringComparer.Ordinal);
+        var contentPath = source.Files["examples.standard"][0];
+        var content = System.Text.Encoding.UTF8.GetString(source.FileContents[contentPath].AsSpan());
+
+        var preview = new TemplateAuthoringPreviewService().Render(
+            snapshot, draft.Directory, draft.Identity, workingContents, content, draft.Directory);
+
+        Assert.True(preview.Success, string.Join("; ", preview.Diagnostics));
+        Assert.Contains(preview.Assets.Keys, name => name.StartsWith("media-", StringComparison.Ordinal));
+        Assert.True(File.Exists(Path.Combine(source.Directory, "media", "workspace.png")));
+    }
+
     [Theory]
     [InlineData("INF-02", "examples/standard.json")]
     [InlineData("INF-02", "examples/minimal.json")]
