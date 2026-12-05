@@ -216,6 +216,20 @@ public sealed class ProjectManagementTests : IDisposable
     }
 
     [Fact]
+    public async Task InvalidProjectJsonCannotOverwriteValidFile()
+    {
+        var path = Path.Combine(_root, "invalid-save.json");
+        var original = ProjectJson("Valid project");
+        await File.WriteAllTextAsync(path, original);
+        var project = await _projects.OpenAsync(path);
+        var invalid = project with { Json = "{ invalid" };
+
+        await Assert.ThrowsAsync<CourseValidationException>(() => _projects.SaveAsync(invalid));
+
+        Assert.Equal(original, await File.ReadAllTextAsync(path));
+    }
+
+    [Fact]
     public async Task PageSaveDetectsExternalChangesAndRetainsDirtyModel()
     {
         var path = Path.Combine(_root, "external-page-edit.json");

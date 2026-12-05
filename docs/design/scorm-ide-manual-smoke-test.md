@@ -29,8 +29,14 @@ until completed on their respective platforms.
 - [ ] Exercise Undo and Redo, save the project, close and reopen it, and confirm the edit persists.
 - [ ] Apply a supported page or project setting, save, reopen, and confirm the setting persists without
       removing unrelated or unknown project JSON properties.
-- [ ] With unsaved changes, cancel and then exercise Save and Discard for document/project close and
-      **File > Exit**. Confirm Cancel keeps editing available and Save persists the changes.
+- [ ] With unsaved changes, cancel and then exercise Save and Discard for document/project close,
+      **File > Exit**, and the Windows title-bar close button. Confirm Cancel keeps editing available
+      and Save persists the changes.
+- [ ] With invalid page JSON or a failed project save, choose Save from the Windows title-bar close
+      prompt. Confirm the application stays open, the buffer remains available, and the original
+      project file is unchanged.
+- [ ] With unsaved changes, choose Discard from the Windows title-bar close prompt and confirm the
+      application closes without saving the edits.
 
 ## Preview, validation, generation and packaging
 
@@ -73,5 +79,6 @@ until completed on their respective platforms.
 - [ ] In a real target LMS, confirm question navigation, the quiz score and completion. Record the LMS
       name/version, test date and results; mock SCORM API tests alone are insufficient.
 
-The native OS titlebar close is not currently intercepted for unsaved-change confirmation. Use **File >
-Exit** when testing the supported Save/Discard/Cancel exit flow.
+On Windows, the native title-bar close is intercepted through the WinUI `AppWindow.Closing` event and
+uses the Save/Discard/Cancel workflow. On Mac Catalyst, native window-close interception is not
+implemented; use **File > Exit** to receive the Save/Discard/Cancel prompt.
