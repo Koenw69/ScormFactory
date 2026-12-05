@@ -1,0 +1,36 @@
+{
+  "schemaVersion": "1.1",
+  "course": { "title": "Knowledge check", "identifier": "knowledge-check", "language": "en" },
+  "pages": [
+    {
+      "id": "colors",
+      "templateId": "QUIZ-01",
+      "templateVersion": "1.0.0",
+      "content": {
+        "title": "Primary colors",
+        "question": "Which is a primary color?",
+        "choices": [
+          { "id": "blue", "text": "Blue", "correct": true },
+          { "id": "green", "text": "Green", "correct": false },
+          { "id": "orange", "text": "Orange", "correct": false }
+        ],
+        "feedback": { "correct": "Correct.", "incorrect": "Try reviewing the material." }
+      }
+    },
+    {
+      "id": "process",
+      "templateId": "QUIZ-01",
+      "templateVersion": "1.0.0",
+      "content": {
+        "title": "Process review",
+        "question": "Which action happens before reviewing the result?",
+        "choices": [
+          { "id": "prepare", "text": "Prepare the materials", "correct": false },
+          { "id": "act", "text": "Carry out the planned work", "correct": true },
+          { "id": "skip", "text": "Skip the process", "correct": false }
+        ],
+        "feedback": { "correct": "Correct. Carry out the work first.", "incorrect": "Review the process steps." }
+      }
+    }
+  ]
+}

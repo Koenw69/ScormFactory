@@ -12,6 +12,7 @@ Text Only.json: INF-01.
 Text and Image.json: INF-02 with project-relative media.
 Process Steps.json: INF-14.
 Accordion.json: INT-01 keyboard-accessible expandable sections.
+Single Choice.json: QUIZ-01 two-question formative assessment with SCORM 1.2 score reporting.
 Legacy Two Page.json: legacy two-page course and navigation.
 
 Back up any existing projects before replacing files. Do not copy these files

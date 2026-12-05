@@ -92,7 +92,7 @@ tracks package and library configuration contents, not the application version. 
 invalidate the sample evidence. Catalogue eligibility does not replace target-LMS or desktop acceptance
 testing.
 
-The library supports INF-01, INF-02, INF-14 and INT-01, reusable versioned components, one layout and one theme.
+The library supports INF-01, INF-02, INF-14, INT-01 and QUIZ-01, reusable versioned components, one layout and one theme.
 For INF-02, project image paths are relative to the project JSON's folder. PNG, JPEG, GIF and WebP
 images are accepted only after path, symlink and file-signature checks; SVG is rejected. Media is copied
 to deterministic, content-hashed root-level files in preview and export. Components are invoked from a
@@ -109,8 +109,10 @@ responsive text-and-image template. `development tests/Process Steps.json` demon
 process-steps template. The component packages and templates are under `Samples/TemplateLibrary/`.
 `development tests/Accordion.json` demonstrates INT-01: sections start collapsed when JavaScript
 loads, work with Enter and Space, and remain readable without JavaScript.
+`development tests/Single Choice.json` demonstrates a two-question quiz; the last submission per
+question replaces its previous score, and unanswered questions count as incorrect.
 
-Run the component interaction checks with `node --test tests/accordion.test.mjs`.
+Run the interaction checks with `node --test tests/accordion.test.mjs tests/scorm12-runtime.test.mjs`.
 
 **macOS (sandbox):** a stored path does not grant access. `Platforms/MacCatalyst/Entitlements.plist` enables
 the app sandbox, `files.user-selected.read-write` and `files.bookmarks.app-scope`. The chosen output folder is
@@ -279,10 +281,14 @@ The app creates
 at its root and declares the course as one SCO, with `index.html` as the launch page.
 
 The shared `course.js` searches the LMS window hierarchy for the SCORM 1.2 `API`, initializes the runtime
-once, and uses tab-scoped session state to preserve that initialized session while the separate HTML pages
-load. The Finish course button records `cmi.core.lesson_status=completed`, commits, then finishes the runtime.
-Leaving the course before completion commits and finishes without marking it complete. Open a generated course
-directly in a browser to preview it; without an LMS API, completion remains preview-only.
+once, and uses tab-scoped session state to preserve that initialized session and submitted quiz answers while
+the separate HTML pages load. For courses containing QUIZ-01 pages, Finish course writes `cmi.core.score.min`,
+`cmi.core.score.max`, and `cmi.core.score.raw` (percentage correct, rounded to the nearest integer; unanswered
+questions count as incorrect), then marks completion, commits, and finishes the runtime. Latest valid
+submissions replace earlier answers. If an LMS call fails, the runtime reports the failure and keeps local
+answers available for retry. A course without quiz pages does not write score fields. Leaving the course
+before completion commits and finishes without marking it complete. Open a generated course directly in a
+browser to preview interaction and local score; the preview explicitly does not record an LMS result.
 
 This package targets SCORM 1.2 and assumes the LMS exposes its standard API object through the launch window's
 parent or opener. Validate the ZIP in the target LMS; behavior when an LMS uses a non-standard launch setup
@@ -292,6 +298,7 @@ depends on that LMS.
 
 - **Phase 2:** Core tests cover INF-01 fixtures, schema validation, rendering, catalogue evidence, legacy compatibility and SCORM packaging. The user confirmed the generated course worked in their LMS; LMS details were not specified.
 - **Phase 3:** Core tests cover INF-02/INF-14 fixtures, component resolution, media validation, resource deduplication, and SCORM packaging. Browser checks cover responsive output and mock SCORM API behavior. The new templates have not been independently accepted in a real LMS.
+- **Phase 5:** Core and JavaScript tests cover QUIZ-01 schemas, feedback, score aggregation, SCORM score/status calls and retry failures. Browser checks use a mock SCORM API; Windows IDE WebView and real-LMS acceptance remain to be tested.
 - **Phase 1 user check:** The user reported that the application opened without errors and looked good; the platform and other workflows were not specified.
 - **Phase 7:** Visual/accessibility refinements are in place and the Windows/Mac Catalyst manual smoke-test checklist is in `docs/design/scorm-ide-manual-smoke-test.md`.
 - **Desktop verification outstanding:** The Linux environment has no .NET workloads installed; the Windows-targeted app build stops with `NETSDK1147` requiring `maui-tizen`. Windows and Mac Catalyst builds and editor/save/preview/settings/validation workflow smoke tests have not been completed. No MAUI UI test project is currently configured.

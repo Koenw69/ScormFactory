@@ -8,7 +8,7 @@
   {{ scripts }}
 </head>
 <body>
-  <main class="course-page">
+  <main class="course-page" data-course="{{ system.course_identifier }}" data-total="{{ system.quiz_page_count }}" data-pages="{{ system.quiz_page_ids }}">
     <p class="course-title">{{ system.course_title }}</p>
     {{ page_html }}
     <p class="page-position">{{ system.page_position }}</p>

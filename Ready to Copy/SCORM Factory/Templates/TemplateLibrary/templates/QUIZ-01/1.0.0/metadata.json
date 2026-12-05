@@ -1,0 +1,21 @@
+{
+  "formatVersion": "1.0",
+  "kind": "template",
+  "id": "QUIZ-01",
+  "version": "1.0.0",
+  "name": "SingleChoice",
+  "description": "A formative single-answer knowledge check.",
+  "enabled": true,
+  "files": {
+    "html": "page.sbn",
+    "schema": "schema.json",
+    "thumbnail": "thumbnail.svg",
+    "examples": {
+      "standard": "examples/standard.json",
+      "minimal": "examples/minimal.json",
+      "extensive": "examples/extensive.json",
+      "invalid": "tests/invalid.json"
+    }
+  },
+  "dependencies": []
+}

@@ -128,10 +128,17 @@ public sealed class CourseRenderService
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var page = course.Pages[i];
+                var quizPages = course.Pages
+                    .Where(item => item.TemplateId.Equals("QUIZ-01", StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
                 var system = new Dictionary<string, string>
                 {
                     ["courseTitle"] = course.Title,
                     ["language"] = course.Language,
+                    ["courseIdentifier"] = course.Identifier,
+                    ["pageId"] = page.Id,
+                    ["quizPageCount"] = quizPages.Length.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["quizPageIds"] = string.Join(",", quizPages.Select(item => item.Id)),
                     ["pagePosition"] = $"Page {i + 1} of {course.Pages.Count}",
                     [TemplateRenderer.TrustedHtmlSystemKey] = NavigationBuilder.Build(fileNames, i)
                 };

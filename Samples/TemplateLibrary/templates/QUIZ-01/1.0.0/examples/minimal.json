@@ -1,0 +1,1 @@
+{"title":"Check","question":"Choose yes.","choices":[{"id":"yes","text":"Yes","correct":true},{"id":"no","text":"No","correct":false}],"feedback":{"correct":"Correct.","incorrect":"Incorrect."}}
