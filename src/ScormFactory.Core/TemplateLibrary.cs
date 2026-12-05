@@ -204,6 +204,12 @@ internal static class TemplateLibraryScanner
         try
         {
             if (!Directory.Exists(root)) throw new DirectoryNotFoundException($"Library folder is unavailable: {root}");
+            var nestedRoot = Path.Combine(root, "TemplateLibrary");
+            if (Directory.Exists(nestedRoot))
+            {
+                CheckPath(root, nestedRoot);
+                root = nestedRoot;
+            }
             selections = ReadConfig(root, entries);
             foreach (var kind in Kinds)
             {

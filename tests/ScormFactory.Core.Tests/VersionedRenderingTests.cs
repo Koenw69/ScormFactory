@@ -40,6 +40,27 @@ public sealed class VersionedRenderingTests : IDisposable
         _library, "templates", templateId, "1.0.0", file));
 
     [Theory]
+    [InlineData("sample-inf02-course.json")]
+    [InlineData("sample-inf14-course.json")]
+    public async Task CopiedLibraryFolderRendersAndExportsSampleProjects(string projectFile)
+    {
+        var configuredFolder = Path.Combine(_root, "configured");
+        Directory.CreateDirectory(configuredFolder);
+        Directory.Move(_library, Path.Combine(configuredFolder, "TemplateLibrary"));
+        var samples = Path.Combine(AppContext.BaseDirectory, "Samples");
+        var json = await File.ReadAllTextAsync(Path.Combine(samples, projectFile));
+
+        var preview = await new CourseRenderService().RenderAsync(json, configuredFolder, projectFolder: samples);
+        var generated = await new CourseGenerator().GenerateAsync(json, configuredFolder, _output, projectFolder: samples);
+
+        Assert.True(preview.Success, string.Join("; ", preview.Errors));
+        Assert.True(generated.Success, string.Join("; ", generated.Errors));
+        Assert.Equal(preview.Pages[0].Html, await File.ReadAllTextAsync(generated.IndexPath!));
+        if (projectFile == "sample-inf02-course.json")
+            Assert.Contains(preview.Assets.Keys, name => name.StartsWith("media-", StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData("examples/standard.json")]
     [InlineData("examples/minimal.json")]
     [InlineData("examples/extensive.json")]
