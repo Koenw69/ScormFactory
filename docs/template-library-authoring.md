@@ -89,6 +89,13 @@ package, dependency, theme, layout, runtime or library configuration change. Ref
 template packages only after checking the final library snapshot. Renderer changes also require rerunning
 checks even though the current fingerprint does not include the application version.
 
+Use **Tools > Export Template Catalogue...** to save the current eligible catalogue as JSON. In addition
+to the original template identity, description, schema and dependency fields, it includes supported project
+schema versions, a `1.1` project schema, valid content and project examples, component schemas and examples,
+and semantic guidance. Media examples reference placeholder files relative to the project folder. Exported
+descriptions, schemas and examples are authored content: do not put credentials or private absolute paths
+in them. The export does not read application settings or export package file locations.
+
 ## Release checks
 
 Before distributing an edited library, run the Core suite and browser/runtime tests, verify preview/export

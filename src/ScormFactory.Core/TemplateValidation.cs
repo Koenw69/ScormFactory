@@ -76,23 +76,104 @@ internal static class TemplateValidation
         foreach (var result in results.Where(result => result.Eligible))
         {
             var package = snapshot.Packages.Single(item => item.Identity == result.Identity);
-            using var schema = JsonDocument.Parse(package.FileContents[package.Files["schema"][0]].ToArray(), Options);
+            var components = VersionedTemplateRenderer.ResolveComponentClosure(snapshot, [package]);
+            var minimal = ReadJson(package, "examples.minimal");
             entries.Add(new
             {
                 id = package.Identity.Id,
                 version = package.Identity.Version,
                 name = package.Name,
                 description = package.Description,
-                schema = schema.RootElement.Clone(),
+                schema = ReadJson(package, "schema"),
                 dependencies = package.Dependencies.Select(dependency =>
-                    new { kind = dependency.Kind, id = dependency.Id, version = dependency.Version }).ToArray()
+                    new { kind = dependency.Kind, id = dependency.Id, version = dependency.Version }).ToArray(),
+                examples = new
+                {
+                    standard = ReadJson(package, "examples.standard"),
+                    minimal,
+                    extensive = ReadJson(package, "examples.extensive")
+                },
+                projectExample = new
+                {
+                    schemaVersion = CourseParser.StructuredSchemaVersion,
+                    course = new { title = "Example course", identifier = "example-course", language = "en" },
+                    pages = new[]
+                    {
+                        new { id = "page-1", templateId = package.Identity.Id, templateVersion = package.Identity.Version, content = minimal }
+                    }
+                },
+                components = components.Select(component => new
+                {
+                    kind = component.Identity.Kind,
+                    id = component.Identity.Id,
+                    version = component.Identity.Version,
+                    name = component.Name,
+                    description = component.Description,
+                    schema = ReadJson(component, "schema"),
+                    example = ReadJson(component, "example"),
+                    dependencies = component.Dependencies.Select(dependency =>
+                        new { kind = dependency.Kind, id = dependency.Id, version = dependency.Version }).ToArray()
+                }).ToArray(),
+                guidance = package.Identity.Id.Equals("QUIZ-01", StringComparison.OrdinalIgnoreCase)
+                    ? new[] { "Choice IDs must be unique within each quiz page." }
+                    : Array.Empty<string>()
             });
         }
+        using var projectSchema = JsonDocument.Parse("""
+            {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "type": "object",
+              "required": ["schemaVersion", "course", "pages"],
+              "properties": {
+                "schemaVersion": { "const": "1.1" },
+                "course": {
+                  "type": "object",
+                  "required": ["title", "identifier", "language"],
+                  "properties": {
+                    "title": { "type": "string", "pattern": "\\S" },
+                    "identifier": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+                    "language": { "type": "string", "pattern": "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$" }
+                  }
+                },
+                "pages": {
+                  "type": "array", "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "required": ["id", "templateId", "templateVersion", "content"],
+                    "properties": {
+                      "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+                      "templateId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+                      "templateVersion": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
+                      "content": { "type": "object" }
+                    }
+                  }
+                }
+              }
+            }
+            """, Options);
         return JsonSerializer.Serialize(new
         {
             formatVersion = "1.0",
             snapshotFingerprint = snapshot.Fingerprint,
+            supportedProjectSchemaVersions = new[] { CourseParser.SupportedSchemaVersion, CourseParser.StructuredSchemaVersion },
+            catalogueProjectSchemaVersion = CourseParser.StructuredSchemaVersion,
+            projectSchema = projectSchema.RootElement,
+            projectGuidance = new[]
+            {
+                "Use schemaVersion 1.1 and select an exact templateId and templateVersion from this catalogue for each page.",
+                "Each page ID must be unique within the project; validate content against the selected template schema.",
+                "Media paths in example content are placeholders relative to the project folder; provide the corresponding local files.",
+                "Image sources must use safe project-relative paths to existing PNG, JPEG, GIF, or WebP files; symbolic links are not allowed.",
+                "Schema version 1.0 is supported for legacy templates only; catalogue templates require version 1.1."
+            },
+            validationEvidence = "Eligibility uses passing fixtures and current author-recorded validation evidence; it is not independent certification.",
             templates = entries
         });
+    }
+
+    private static JsonElement ReadJson(TemplatePackage package, string key)
+    {
+        using var document = JsonDocument.Parse(package.FileContents[package.Files[key][0]].ToArray(), Options);
+        return document.RootElement.Clone();
     }
 }

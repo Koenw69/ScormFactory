@@ -89,7 +89,14 @@ Changes trigger a debounced reload; callers can also explicitly call `TemplateLi
 library are currently rejected, including links that point inside the library. Edits to external templates,
 layout, theme and runtime take effect on the next render without rebuilding or restarting.
 
-Core exposes `TemplateLibrary.GetCatalogueJsonAsync` for machine-readable catalogue consumers. It
+Choose **Tools > Export Template Catalogue...** to save the current machine-readable catalogue as JSON;
+the application reports how many templates were exported. The catalogue includes a schema and example
+project for version `1.1`, exact template identities, content schemas, valid examples, component schemas
+and usage descriptions. Media paths in examples are placeholders: supply the referenced local files.
+The project schema describes the versioned-template subset; schema `1.0` legacy projects remain supported.
+Page IDs and quiz choice IDs must be unique within their respective scopes.
+
+Core exposes the same data via `TemplateLibrary.GetCatalogueJsonAsync`. It
 reports library-wide scan errors instead of a successful empty result. A template is included only if
 enabled, its fixtures pass the renderer, and its `validation.json` records passing JavaScript,
 accessibility, responsive and runtime checks for the current library snapshot fingerprint. The sample
@@ -99,6 +106,9 @@ perform the stated checks, and refresh evidence after library or renderer change
 tracks package and library configuration contents, not the application version. Changes to those files
 invalidate the sample evidence. Catalogue eligibility does not replace target-LMS or desktop acceptance
 testing.
+The export does not include application settings or library file paths. Package descriptions, schemas
+and examples are authored library content and are included verbatim; library authors must keep secrets
+and private paths out of those fields before sharing a catalogue.
 
 The library supports INF-01, INF-02, INF-14, INT-01 and QUIZ-01, reusable versioned components, one layout and one theme.
 For INF-02, project image paths are relative to the project JSON's folder. PNG, JPEG, GIF and WebP
