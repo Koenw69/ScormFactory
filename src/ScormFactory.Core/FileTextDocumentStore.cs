@@ -7,17 +7,20 @@ public sealed class FileTextDocumentSession : TextDocumentSession
 {
     private readonly SemaphoreSlim _saveGate = new(1, 1);
     private bool _hasUtf8Bom;
+    private string _newline;
 
     internal FileTextDocumentSession(
         string path,
         string text,
         TextDocumentLanguage language,
         bool hasUtf8Bom,
+        string newline,
         string savedFingerprint)
         : base(path, text, language)
     {
         FilePath = path;
         _hasUtf8Bom = hasUtf8Bom;
+        _newline = newline;
         SavedFingerprint = savedFingerprint;
     }
 
@@ -43,6 +46,7 @@ public sealed class FileTextDocumentSession : TextDocumentSession
         var bytes = await File.ReadAllBytesAsync(FilePath, cancellationToken).ConfigureAwait(false);
         var (text, hasBom) = Utf8TextFile.Decode(bytes, FilePath);
         _hasUtf8Bom = hasBom;
+        _newline = Utf8TextFile.DetectNewline(text);
         ResetText(text);
         SavedFingerprint = Utf8TextFile.Fingerprint(bytes);
         HasExternalChanges = false;
@@ -60,7 +64,7 @@ public sealed class FileTextDocumentSession : TextDocumentSession
                 throw new IOException($"'{FilePath}' changed outside the editor. Reload or compare it before saving.");
 
             var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
-            var content = encoding.GetBytes(savedText);
+            var content = encoding.GetBytes(Utf8TextFile.NormalizeNewlines(savedText, _newline));
             if (_hasUtf8Bom)
                 content = Encoding.UTF8.Preamble.ToArray().Concat(content).ToArray();
             await AtomicFile.WriteAsync(FilePath, content, cancellationToken).ConfigureAwait(false);
@@ -85,7 +89,8 @@ public sealed class FileTextDocumentStore
         var bytes = await File.ReadAllBytesAsync(fullPath, cancellationToken).ConfigureAwait(false);
         var (text, hasBom) = Utf8TextFile.Decode(bytes, fullPath);
         return new FileTextDocumentSession(
-            fullPath, text, GetLanguage(fullPath), hasBom, Utf8TextFile.Fingerprint(bytes));
+            fullPath, text, GetLanguage(fullPath), hasBom,
+            Utf8TextFile.DetectNewline(text), Utf8TextFile.Fingerprint(bytes));
     }
 
     private static TextDocumentLanguage GetLanguage(string path)
@@ -111,6 +116,19 @@ public sealed class FileTextDocumentStore
 
 internal static class Utf8TextFile
 {
+    public static string DetectNewline(string text)
+    {
+        var index = text.IndexOf('\n');
+        if (index >= 1 && text[index - 1] == '\r') return "\r\n";
+        if (index >= 0) return "\n";
+        return text.Contains('\r') ? "\r" : Environment.NewLine;
+    }
+
+    public static string NormalizeNewlines(string text, string newline) =>
+        text.Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Replace('\r', '\n')
+            .Replace("\n", newline, StringComparison.Ordinal);
+
     public static string Fingerprint(byte[] contents) =>
         Convert.ToHexString(SHA256.HashData(contents));
 

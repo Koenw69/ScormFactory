@@ -2,10 +2,16 @@
 
 ## Status and approval boundary
 
-**Proposal only.** This document records repository findings and a proposed implementation. No
-application code, package contracts, dependencies, or project formats have been changed. Wait for
-explicit approval before beginning Phase 1. After approval, implement one phase per pull request and
-wait for approval before starting the next phase.
+**Approved 2026-12-05.** This document records repository findings and the approved phased
+implementation approach. Implement one phase per pull request and wait for approval before starting
+each subsequent phase.
+
+**Implementation update:** Phase 1 has been approved and its workspace/document foundation is
+implemented. The user reports that the outstanding manual checks "seem fine"; specific platforms,
+versions, and scenarios were not provided, so this is not recorded as detailed Windows or Mac Catalyst
+acceptance. The authoring editor remains the built-in MAUI `Editor` with no syntax coloring. No
+CodeMirror/Monaco dependency or Windows WebView prototype has been added; revisiting syntax highlighting
+requires a separate verified editor-control evaluation.
 
 The scope is authoring infrastructure for external packages, not production of the future library of
 140 templates. Course Designer behavior, project schema versions 1.0 and 1.1, the existing renderer,
@@ -175,18 +181,15 @@ Evaluate and prototype these options before taking a dependency:
 
 | Option | Benefits | Tradeoffs |
 |---|---|---|
-| Current MAUI `Editor` | Already available; native control; no new package | Plain text only; limited control over history, language services, and rich editing; cannot meet practical syntax-highlighting needs by itself |
+| Current MAUI `Editor` | Already available; native control; no new package; user reports current editor checks seem fine | Plain text only; limited control over history, language services, and rich editing; no syntax highlighting |
 | Monaco in a local MAUI WebView | Mature HTML/CSS/JavaScript/JSON editing, line numbers, history, search/replace, diagnostics APIs | Larger bundled assets and lifecycle; WebView/native bridge needs strict isolation; Scriban needs an existing grammar or plain-text fallback |
 | CodeMirror 6 in a local MAUI WebView | Modular, smaller footprint, HTML/CSS/JavaScript/JSON support, line numbers, history and search extensions | More integration work than a native control; Scriban grammar availability must be verified; WebView/native bridge still needs isolation |
 
-**Proposed direction:** keep `IDocumentSession`/document services independent of the control and prototype
-CodeMirror 6 against the actual Windows MAUI WebView first. It offers the requested standard-language
-capabilities without a custom highlighting engine. Bundle/pin all editor assets locally; no CDN,
-extension marketplace, or runtime download. Use plain-text mode for Scriban unless a maintained
-compatible grammar is verified. Accept the control only after keyboard, accessibility, clipboard,
-large-file, WebView lifecycle, offline, undo/redo, and external-change behavior is demonstrated. If
-WebView integration is unreliable, retain the native editor for formats that do not need highlighting
-and explicitly defer syntax coloring rather than build a custom editor engine.
+**Phase 1 decision:** keep document services independent of the control and use MAUI's built-in `Editor`
+for the initial workspaces. This avoids a new editor dependency and preserves the current Course Designer
+control. It does not provide syntax coloring. A CodeMirror 6 local-WebView prototype remains a future
+evaluation, not a Phase 1 deliverable; do not claim HTML/CSS/JavaScript/JSON highlighting until it has
+been implemented and verified on Windows. Do not write a custom highlighting engine.
 
 ## 5. Template and component exploration and management
 
@@ -338,11 +341,13 @@ before beginning the next phase.
   Designer state when switching.
 - Add reusable document sessions for multiple formats, tabs, undo/redo, find/replace, dirty-state,
   validation hooks, atomic save, external-change detection, and Save/Discard/Cancel.
-- Prototype and record the selected editor control decision; add no rich-editor dependency until the
-  Windows WebView proof-of-concept meets the criteria above.
+- Retain the native MAUI `Editor` for the shared authoring surface; no rich-editor dependency or custom
+  syntax highlighter is introduced. Syntax coloring remains deferred pending a separately verified
+  Windows WebView editor prototype.
 - Acceptance: switching among the three workspaces preserves each session and unsaved buffers; a
   failed save never clears dirty state; external edits are detected; Course Designer still opens,
-  edits, saves, previews, validates, and exports projects unchanged.
+  edits, saves, previews, validates, and exports projects unchanged. The user reports that the manual
+  checks seem fine, but individual platform/scenario results remain unspecified.
 - Tests: Core/app-independent document lifecycle tests for save conflicts, atomic failure, undo/redo,
   search/replace, dirty tabs, and switch preservation; regression tests for existing `WorkspaceState`
   and `UnsavedChangesGuard`; editor proof-of-concept test/manual checklist on Windows.

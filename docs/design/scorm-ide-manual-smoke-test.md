@@ -44,7 +44,9 @@ the boxes below remain open until their specific results are recorded.
 
 ## Template and component workspace foundation
 
-These scenarios are not yet verified on Windows or Mac Catalyst.
+The user reports the outstanding checks seem fine (2026-12-05); platform, version, and individual
+scenarios were not specified. Keep the platform-specific boxes below unchecked until results can be
+attributed to a specific run.
 
 - [ ] Create drafts from a template and component file. Edit both, switch between all three workspaces,
       and confirm tabs, selection, and unsaved course and draft buffers are preserved.

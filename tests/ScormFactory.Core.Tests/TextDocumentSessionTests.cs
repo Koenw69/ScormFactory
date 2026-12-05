@@ -92,6 +92,25 @@ public sealed class TextDocumentSessionTests
         Assert.Equal(TextDocumentLanguage.JsonSchema, document.Language);
     }
 
+    [Theory]
+    [InlineData("before\r\nafter", "replacement\nnext", "replacement\r\nnext")]
+    [InlineData("before\nafter", "replacement\r\nnext", "replacement\nnext")]
+    public async Task FileDocumentPreservesExistingNewlineStyle(
+        string original, string edited, string expected)
+    {
+        using var directory = new TemporaryDirectory();
+        var path = Path.Combine(directory.Path, "readme.txt");
+        await File.WriteAllTextAsync(path, original, new UTF8Encoding(false));
+        var document = await new FileTextDocumentStore().OpenAsync(path);
+        document.RecordEdit(document.Text, edited);
+        document.Text = edited;
+
+        await document.SaveAsync();
+
+        Assert.Equal(expected, await File.ReadAllTextAsync(path));
+        Assert.False(document.IsDirty);
+    }
+
     [Fact]
     public async Task FailedSaveKeepsDirtyBufferAndDoesNotRecreateDeletedFile()
     {

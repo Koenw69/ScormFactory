@@ -218,6 +218,7 @@ public partial class MainPage : ContentPage
             SaveAsButton.IsVisible = !OpenDocumentButton.IsVisible;
         PreviewButton.IsVisible = ValidateButton.IsVisible = ExportButton.IsVisible =
             PackageButton.IsVisible = ReportsButton.IsVisible = isCourse;
+        JsonOnlyButton.IsVisible = SplitViewButton.IsVisible = PreviewOnlyButton.IsVisible = isCourse;
         UpdateCommandState();
     }
 
@@ -2246,8 +2247,8 @@ public partial class MainPage : ContentPage
         var canGenerate = isCourseWorkspace && hasProject &&
                           (_templateFolder is not null || _templateLibraryFolder is not null) &&
                           !_workspace.IsBusy;
-        NewProjectButton.IsEnabled = NewProjectMenuItem.IsEnabled = !_workspace.IsBusy;
-        OpenProjectButton.IsEnabled = OpenProjectMenuItem.IsEnabled = !_workspace.IsBusy;
+        NewProjectButton.IsEnabled = NewProjectMenuItem.IsEnabled = isCourse && !_workspace.IsBusy;
+        OpenProjectButton.IsEnabled = OpenProjectMenuItem.IsEnabled = isCourse && !_workspace.IsBusy;
         CloseProjectButton.IsEnabled = CloseProjectMenuItem.IsEnabled = isCourseWorkspace && hasProject && !_workspace.IsBusy;
         SaveButton.IsEnabled = SaveMenuItem.IsEnabled =
             (isCourseWorkspace ? hasProject && _workspace.HasUnsavedChanges : authoringDocument?.IsDirty == true) &&
