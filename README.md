@@ -89,6 +89,13 @@ Changes trigger a debounced reload; callers can also explicitly call `TemplateLi
 library are currently rejected, including links that point inside the library. Edits to external templates,
 layout, theme and runtime take effect on the next render without rebuilding or restarting.
 
+The Template Designer provides a searchable, filterable view of discovered template versions and
+app-owned draft packages. Create, duplicate, new-version, import, and export operations work on
+disabled drafts and do not modify the active library. Imported executable packages require confirmation,
+are structurally checked, and lose any imported `validation.json`; see the
+[template package archive format](docs/design/template-package-archive-format.md). Enablement and
+publication remain explicit later-phase operations.
+
 Choose **Tools > Export Template Catalogue...** to save the current machine-readable catalogue as JSON;
 the application reports how many templates were exported. The catalogue includes a schema and example
 project for version `1.1`, exact template identities, content schemas, valid examples, component schemas

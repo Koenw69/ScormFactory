@@ -339,12 +339,40 @@
 
                 <Grid x:Name="AuthoringExplorer" Grid.Column="1" Padding="8" IsVisible="False">
                     <Border Padding="0" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
-                        <Grid RowDefinitions="Auto,Auto,*" RowSpacing="4">
+                        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" RowSpacing="4">
                             <Label x:Name="AuthoringExplorerHeading" Text="Template Explorer" Padding="10,8"
                                    FontAttributes="Bold" BackgroundColor="#E8ECF6" />
-                            <Button x:Name="AuthoringOpenDocumentButton" Grid.Row="1" Text="Create Draft..."
+                            <SearchBar x:Name="TemplateExplorerSearch" Grid.Row="1" Placeholder="Search templates"
+                                       TextChanged="OnTemplateExplorerSearchChanged" />
+                            <Picker x:Name="TemplateExplorerFilter" Grid.Row="2" Title="Filter templates"
+                                    SelectedIndexChanged="OnTemplateExplorerFilterChanged">
+                                <Picker.Items>
+                                    <x:String>All</x:String>
+                                    <x:String>Enabled</x:String>
+                                    <x:String>Disabled</x:String>
+                                    <x:String>Validation passed</x:String>
+                                    <x:String>Validation required</x:String>
+                                    <x:String>Validation failed</x:String>
+                                </Picker.Items>
+                            </Picker>
+                            <Grid Grid.Row="3" Padding="6,2" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto"
+                                  ColumnSpacing="4" RowSpacing="4">
+                                <Button x:Name="AuthoringOpenDocumentButton" Text="Create Template..."
                                     Clicked="OnOpenAuthoringDocument" Margin="8,4" />
-                            <ScrollView Grid.Row="2">
+                                <Button x:Name="TemplateDuplicateButton" Grid.Column="1" Text="Duplicate"
+                                        Clicked="OnDuplicateTemplate" IsEnabled="False" />
+                                <Button x:Name="TemplateNewVersionButton" Grid.Row="1" Text="New Version"
+                                        Clicked="OnNewTemplateVersion" IsEnabled="False" />
+                                <Button x:Name="TemplateImportButton" Grid.Row="1" Grid.Column="1" Text="Import..."
+                                        Clicked="OnImportTemplate" />
+                                <Button x:Name="TemplateExportButton" Grid.Row="2" Text="Export..."
+                                        Clicked="OnExportTemplate" IsEnabled="False" />
+                                <Button x:Name="TemplateOpenFolderButton" Grid.Row="2" Grid.Column="1" Text="Open Folder"
+                                        Clicked="OnOpenTemplateFolder" IsEnabled="False" />
+                            </Grid>
+                            <Label x:Name="TemplateExplorerStatus" Grid.Row="4" Padding="8,2" FontSize="10"
+                                   TextColor="#667085" LineBreakMode="WordWrap" />
+                            <ScrollView Grid.Row="5">
                                 <VerticalStackLayout x:Name="AuthoringDocumentList" Padding="8,4" Spacing="2" />
                             </ScrollView>
                         </Grid>

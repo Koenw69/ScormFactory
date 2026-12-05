@@ -357,7 +357,8 @@ before beginning the next phase.
 - Discover templates from the existing snapshot; show metadata, exact versions, enabled state, and
   validation state; add search and filters.
 - Add draft create, duplicate, new-version, import/export, and folder-open operations using the exact
-  format 1.0 contract and the defined single-package archive wrapper.
+  format 1.0 contract and the single-package ZIP wrapper in
+  [`template-package-archive-format.md`](template-package-archive-format.md).
 - New packages are disabled and collision-safe. Do not activate or mutate the active library as a side
   effect of editing.
 - Acceptance: multiple exact versions appear separately; create/duplicate/version/import do not
@@ -365,6 +366,18 @@ before beginning the next phase.
   metadata contains no unknown contract properties.
 - Tests: package identity collisions, strict metadata parsing, file/path/link traversal, archive
   limits, extraction rollback, atomic draft writes, and read-only explorer behavior.
+- Phase 2 implementation status: the Template Explorer now reads the active library snapshot and
+  app-owned drafts, supports search/status filters, and offers create, duplicate, new-version,
+  import/export, and folder-open operations. Package operations leave the configured library
+  unchanged. Imported packages are forced disabled and their author validation evidence is removed.
+  Core tests cover draft creation, identity collisions, archive round-tripping, hostile paths,
+  symbolic links, unknown metadata properties, and cleanup after failed import.
+- Contract gaps: format 1.0 has no category property, so the explorer derives known categories from
+  the established `INF`, `INT`, and `QUIZ` ID prefixes and labels other IDs `Uncategorized`; it does
+  not write a category into package metadata. The approved contracts did not define the archive
+  wrapper, so Phase 2 defines the transport-only `package/` ZIP structure in the linked document.
+  Enablement remains a publication action for Phase 5; Phase 2 does not edit or activate library
+  packages. Desktop acceptance and app build remain unverified in this environment.
 
 ### Phase 3 — Template editing and preview
 
