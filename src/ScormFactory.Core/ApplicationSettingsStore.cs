@@ -9,6 +9,7 @@ public sealed class ApplicationSettings
     public List<RecentProject> RecentProjects { get; set; } = new();
     public Dictionary<string, string> Bookmarks { get; set; } = new();
     public WorkspacePreferences Workspace { get; set; } = new();
+    public string? TemplateLibraryFolder { get; set; }
 }
 
 public sealed class WorkspacePreferences
@@ -34,6 +35,7 @@ public sealed class ApplicationSettingsStore
         var settings = JsonSerializer.Deserialize<ApplicationSettings>(json)
             ?? throw new JsonException("Application settings must be an object.");
         if (settings.RecentProjects is null || settings.Bookmarks is null || settings.Workspace is null ||
+            settings.TemplateLibraryFolder is not null && string.IsNullOrWhiteSpace(settings.TemplateLibraryFolder) ||
             settings.RecentProjects.Any(p => p is null || string.IsNullOrWhiteSpace(p.FilePath) || string.IsNullOrWhiteSpace(p.Name)))
             throw new JsonException("Application settings contain invalid entries.");
         var workspace = settings.Workspace;

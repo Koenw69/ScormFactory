@@ -41,6 +41,8 @@
             <MenuFlyoutItem Text="Templates" IsEnabled="False" />
             <MenuFlyoutItem Text="Components" IsEnabled="False" />
             <MenuFlyoutItem Text="Reports" IsEnabled="False" />
+            <MenuFlyoutSeparator />
+            <MenuFlyoutItem Text="Application Settings..." Clicked="OnApplicationSettings" />
         </MenuBarItem>
         <MenuBarItem Text="Help">
             <MenuFlyoutItem Text="About SCORM Factory" Clicked="OnAbout" />

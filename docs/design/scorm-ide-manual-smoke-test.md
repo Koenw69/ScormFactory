@@ -7,8 +7,12 @@ until completed on their respective platforms.
 ## Setup
 
 - [ ] Build and launch the app on the target platform.
-- [ ] Configure the platform's template folder with `text-page.html`, `assets/styles.css`, and
-      `assets/course.js`.
+- [ ] In **Tools > Application Settings**, confirm the current Template Library location is shown; select
+      a valid library folder and verify that it loads without restarting.
+- [ ] To cover legacy schema `1.0` projects, keep legacy HTML templates in the selected folder/parent or
+      install them into the packaged fallback folder before opening `Samples/sample-course.json`.
+- [ ] Restart the app and confirm the selected Template Library location persists independently of the
+      open project and its project JSON.
 - [ ] Open `Samples/sample-course.json` and choose a writable output folder outside the template folder.
 
 ## Project editing and navigation
@@ -54,8 +58,10 @@ until completed on their respective platforms.
 
 ## Versioned template library acceptance
 
-- [ ] Copy the complete `TemplateLibrary` into the configured template folder and confirm the IDE reports
+- [ ] Select the complete `Samples/TemplateLibrary` folder in Application Settings and confirm the IDE reports
       all five enabled templates and their dependencies.
+- [ ] Select an empty, missing, or malformed library and confirm a useful error appears and the previously
+      selected location remains active; then reload a valid library without restarting.
 - [ ] Change a template file while the app is running; confirm a new render uses the edit without restart.
 - [ ] Temporarily make the selected package invalid, confirm preview/export reports a clear error and does
       not write a partial course, then restore the file and verify recovery.

@@ -11,6 +11,8 @@ public sealed class FolderAccess : IFolderAccess
 
     public Task<string?> PickProjectsRootAsync(string initialPath) => PickAsync(initialPath);
 
+    public Task<string?> PickTemplateRootAsync() => PickAsync(null);
+
     private static async Task<string?> PickAsync(string? initialPath)
     {
         var result = initialPath is null

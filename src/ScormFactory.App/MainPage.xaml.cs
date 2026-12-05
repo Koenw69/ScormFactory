@@ -22,6 +22,7 @@ public partial class MainPage : ContentPage
     private CancellationTokenSource? _previewRefreshCancellation;
     private TemplateLibrary? _templateLibrary;
     private string? _templateFolder;
+    private string? _templateLibraryFolder;
     private string? _latestIndex;
     private string? _latestFolder;
     private string? _previewRoot;
@@ -73,27 +74,62 @@ public partial class MainPage : ContentPage
     {
         try
         {
-            var template = await _templates.GetAsync();
-            _templateFolder = template.Folder;
-            TemplateFolderLabel.Text = template.Folder is null
-                ? "Template folder: not configured"
-                : $"Template folder: {template.Folder}";
-            if (template.Error is not null) SetStatus(template.Error, isError: true);
-            _templateLibrary?.Dispose();
-            _templateLibrary = null;
-            if (template.Error is null && template.Folder is not null)
+            await _projectAccess.InitializeAsync();
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not load application settings: {ex.Message}", isError: true);
+        }
+
+        try
+        {
+            var configuredFolder = _projectAccess.Available
+                ? _projectAccess.Settings.TemplateLibraryFolder
+                : null;
+            string? accessError = null;
+            if (configuredFolder is not null)
             {
-                var library = new TemplateLibrary(template.Folder);
-                _templateLibrary = library;
-                var snapshot = await library.GetSnapshotAsync();
-                if ((File.Exists(Path.Combine(template.Folder, "library.json")) ||
-                     Directory.Exists(Path.Combine(template.Folder, "TemplateLibrary"))) && !snapshot.ScanSucceeded)
-                    SetStatus(string.Join(Environment.NewLine, snapshot.Errors), isError: true);
+                try { await _projectAccess.RestoreAccessAsync(configuredFolder); }
+                catch (Exception ex) { accessError = $"Could not restore access to the configured Template Library: {ex.Message}"; }
+            }
+            if (accessError is not null)
+            {
+                _templateLibraryFolder = configuredFolder;
+                _templateFolder = ResolveLegacyTemplateFolder(
+                    configuredFolder, (await _templates.GetAsync()).Folder);
+                UpdateTemplateFolderLabel();
+                SetStatus(accessError, isError: true);
+            }
+            else
+            {
+                var legacyTemplate = await _templates.GetAsync();
+                var template = configuredFolder is null
+                    ? legacyTemplate
+                    : await _templates.GetAsync(configuredFolder);
+                _templateFolder = ResolveLegacyTemplateFolder(configuredFolder, legacyTemplate.Folder);
+                _templateLibraryFolder = template.Folder;
+                UpdateTemplateFolderLabel();
+                if (template.Error is not null)
+                    SetStatus(template.Error, isError: true);
+                else if (configuredFolder is null && legacyTemplate.Error is not null)
+                    SetStatus(legacyTemplate.Error, isError: true);
+                _templateLibrary?.Dispose();
+                _templateLibrary = null;
+                if (template.Error is null && _templateLibraryFolder is not null)
+                {
+                    var library = new TemplateLibrary(_templateLibraryFolder);
+                    _templateLibrary = library;
+                    var snapshot = await library.GetSnapshotAsync();
+                    if ((configuredFolder is not null ||
+                         File.Exists(Path.Combine(_templateLibraryFolder, "library.json")) ||
+                         Directory.Exists(Path.Combine(_templateLibraryFolder, "TemplateLibrary"))) && !snapshot.ScanSucceeded)
+                        SetStatus(string.Join(Environment.NewLine, snapshot.Errors), isError: true);
+                }
             }
         }
         catch (Exception ex)
         {
-            SetStatus($"Could not load template-folder settings: {ex.Message}", isError: true);
+            SetStatus($"Could not load Template Library settings: {ex.Message}", isError: true);
         }
 
         try
@@ -107,7 +143,6 @@ public partial class MainPage : ContentPage
         }
         try
         {
-            await _projectAccess.InitializeAsync();
             ApplyWorkspacePreferences(_projectAccess.Settings.Workspace);
             await RefreshRecentProjectsAsync();
         }
@@ -118,6 +153,133 @@ public partial class MainPage : ContentPage
         _preferencesReady = true;
         RefreshCurrentInspectorView();
         UpdateCommandState();
+    }
+
+    private void UpdateTemplateFolderLabel() =>
+        TemplateFolderLabel.Text = _templateLibraryFolder is null
+            ? "Template Library: not configured"
+            : $"Template Library: {_templateLibraryFolder}";
+
+    private static string? ResolveLegacyTemplateFolder(string? libraryFolder, string? fallback)
+    {
+        if (libraryFolder is null) return fallback;
+        var candidates = new[]
+        {
+            libraryFolder,
+            Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(libraryFolder)))
+        };
+        foreach (var candidate in candidates.Where(path => path is not null).Distinct(StringComparer.Ordinal))
+        {
+            try
+            {
+                if (Directory.Exists(candidate) && Directory.EnumerateFiles(candidate!, "*.html").Any())
+                    return candidate;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+                                       ArgumentException or NotSupportedException)
+            {
+                return fallback;
+            }
+        }
+        return fallback;
+    }
+
+    private async void OnApplicationSettings(object? sender, EventArgs e)
+    {
+        var choice = await DisplayActionSheet(
+            $"Template Library location:{Environment.NewLine}{_templateLibraryFolder ?? "(not configured)"}",
+            "Close", null, "Choose Template Library Folder...", "Reload Template Library");
+        if (choice == "Choose Template Library Folder...")
+            await ChooseTemplateLibraryFolderAsync();
+        else if (choice == "Reload Template Library")
+            await ReloadTemplateLibraryAsync();
+    }
+
+    private async Task ChooseTemplateLibraryFolderAsync()
+    {
+        TemplateLibrary? candidate = null;
+        var previousFolder = _projectAccess.Settings.TemplateLibraryFolder;
+        try
+        {
+            var selected = await _folders.PickTemplateRootAsync();
+            if (selected is null) return;
+            var path = Path.GetFullPath(selected);
+            var folderInfo = await _templates.GetAsync(path);
+            if (folderInfo.Error is not null)
+                throw new IOException(folderInfo.Error);
+
+            candidate = new TemplateLibrary(path);
+            var snapshot = await candidate.GetSnapshotAsync();
+            EnsureUsableTemplateLibrary(snapshot);
+
+            await _projectAccess.RememberAccessAsync(path);
+            _projectAccess.Settings.TemplateLibraryFolder = path;
+            try
+            {
+                await _projectAccess.SaveAsync();
+            }
+            catch
+            {
+                _projectAccess.Settings.TemplateLibraryFolder = previousFolder;
+                throw;
+            }
+
+            var previousLibrary = _templateLibrary;
+            _templateLibrary = candidate;
+            candidate = null;
+            _templateLibraryFolder = path;
+            _templateFolder = ResolveLegacyTemplateFolder(path, _templateFolder);
+            previousLibrary?.Dispose();
+            UpdateTemplateFolderLabel();
+            RefreshCurrentInspectorView();
+            QueuePreviewRefresh();
+            SetStatus($"Template Library changed to: {path}");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not change the Template Library folder: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            candidate?.Dispose();
+            UpdateCommandState();
+        }
+    }
+
+    private async Task ReloadTemplateLibraryAsync()
+    {
+        if (_templateLibraryFolder is null)
+        {
+            SetStatus("No Template Library folder is configured.", isError: true);
+            return;
+        }
+        if (_templateLibrary is null)
+        {
+            SetStatus($"No versioned Template Library is available at {_templateLibraryFolder}.", isError: true);
+            return;
+        }
+        try
+        {
+            var snapshot = await _templateLibrary.ReloadAsync();
+            EnsureUsableTemplateLibrary(snapshot);
+            RefreshCurrentInspectorView();
+            QueuePreviewRefresh();
+            SetStatus($"Template Library reloaded from: {_templateLibraryFolder}");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not reload the Template Library: {ex.Message}", isError: true);
+        }
+    }
+
+    private static void EnsureUsableTemplateLibrary(TemplateLibrarySnapshot snapshot)
+    {
+        if (!snapshot.ScanSucceeded)
+            throw new InvalidDataException(string.Join(Environment.NewLine, snapshot.Errors));
+        if (!snapshot.Packages.Any(package =>
+                package.Identity.Kind == "template" && package.Enabled && package.MetadataValid))
+            throw new InvalidDataException(
+                "The folder does not contain an enabled, structurally valid template package.");
     }
 
     private async void OnNewProject(object? sender, EventArgs e)
@@ -131,9 +293,13 @@ public partial class MainPage : ContentPage
             if (customer is null) return;
             var name = await DisplayPromptAsync("New project", "Project name (without .json):");
             if (name is null) return;
-            if (_templateFolder is null)
+            var projectTemplateFolder = _templateFolder ?? _templateLibraryFolder;
+            if (projectTemplateFolder is null)
                 throw new IOException("The template folder must be configured before creating projects.");
-            var factoryFolder = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(_templateFolder)))
+            var projectTemplateRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectTemplateFolder));
+            if (string.Equals(Path.GetFileName(projectTemplateRoot), "TemplateLibrary", StringComparison.OrdinalIgnoreCase))
+                projectTemplateRoot = Path.GetDirectoryName(projectTemplateRoot) ?? projectTemplateRoot;
+            var factoryFolder = Path.GetDirectoryName(projectTemplateRoot)
                 ?? throw new IOException("The configured template folder has no parent folder.");
             var initial = Path.Combine(factoryFolder, "Projects");
             if (!Directory.Exists(initial))
@@ -381,7 +547,8 @@ public partial class MainPage : ContentPage
         SetBusy(true);
         try
         {
-            var result = await _projectValidator.ValidateAsync(project, _templateFolder);
+            var result = await _projectValidator.ValidateAsync(project, _templateFolder,
+                templateLibraryFolder: _templateLibraryFolder);
             var errors = result.Errors.ToList();
             var warnings = result.Warnings.ToList();
             var pageStatuses = result.PageStatuses.ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal);
@@ -634,9 +801,9 @@ public partial class MainPage : ContentPage
         var info = await _templateCatalog.GetInfoAsync(_templateFolder, page.TemplateId);
         TemplateLibrarySnapshot? librarySnapshot = null;
         string? libraryError = null;
-        if (_templateLibrary is not null && _templateFolder is not null &&
-            (File.Exists(Path.Combine(_templateFolder, "library.json")) ||
-             Directory.Exists(Path.Combine(_templateFolder, "TemplateLibrary"))))
+        if (_templateLibrary is not null && _templateLibraryFolder is not null &&
+            (File.Exists(Path.Combine(_templateLibraryFolder, "library.json")) ||
+             Directory.Exists(Path.Combine(_templateLibraryFolder, "TemplateLibrary"))))
         {
             try { librarySnapshot = await _templateLibrary.GetSnapshotAsync(); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException or NotSupportedException)
@@ -1089,18 +1256,18 @@ public partial class MainPage : ContentPage
         try
         {
             var templateFolder = _templateFolder;
-            if (templateFolder is null)
+            if (templateFolder is null && _templateLibraryFolder is null)
             {
                 var template = await _templates.GetAsync();
                 templateFolder = _templateFolder = template.Folder;
-                if (templateFolder is null)
+                if (templateFolder is null && _templateLibraryFolder is null)
                 {
                     SetStatus(template.Error ?? "Template folder is not configured.", isError: true);
                     return;
                 }
             }
             var result = await Task.Run(() => _generator.GenerateAsync(project.Json, templateFolder,
-                project.OutputFolder, projectFolder: project.Folder));
+                project.OutputFolder, projectFolder: project.Folder, templateLibraryFolder: _templateLibraryFolder));
             if (result.Success)
             {
                 _latestIndex = result.IndexPath;
@@ -1356,17 +1523,11 @@ public partial class MainPage : ContentPage
             PreviewStatusLabel.Text = "Preview unchanged; the active page has invalid JSON or page data.";
             return;
         }
-        if (string.IsNullOrWhiteSpace(_templateFolder))
-        {
-            PreviewStatusLabel.Text = "Preview unavailable: template folder is not configured.";
-            return;
-        }
-
         try
         {
             PreviewStatusLabel.Text = "Rendering course preview…";
             var result = await _courseRenderer.RenderAsync(project.Json, _templateFolder,
-                cancellationToken, project.Folder);
+                cancellationToken, project.Folder, _templateLibraryFolder);
             if (cancellationToken.IsCancellationRequested) return;
             if (!result.Success)
             {
@@ -1482,7 +1643,9 @@ public partial class MainPage : ContentPage
         EditorSearchEntry.IsEnabled = hasDocument && !_workspace.IsBusy;
         FindNextButton.IsEnabled = hasDocument && !_workspace.IsBusy;
         ProjectTree.IsEnabled = PageSearch.IsEnabled = PageList.IsEnabled = DocumentTabs.IsEnabled = !_workspace.IsBusy;
-        var canGenerate = hasProject && _templateFolder is not null && !_workspace.IsBusy;
+        var canGenerate = hasProject &&
+                          (_templateFolder is not null || _templateLibraryFolder is not null) &&
+                          !_workspace.IsBusy;
         NewProjectButton.IsEnabled = NewProjectMenuItem.IsEnabled = !_workspace.IsBusy;
         OpenProjectButton.IsEnabled = OpenProjectMenuItem.IsEnabled = !_workspace.IsBusy;
         CloseProjectButton.IsEnabled = CloseProjectMenuItem.IsEnabled = hasProject && !_workspace.IsBusy;

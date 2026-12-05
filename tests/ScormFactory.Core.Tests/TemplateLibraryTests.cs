@@ -168,6 +168,34 @@ public sealed class TemplateLibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task UnavailableLibraryFolderIsReportedAndAnotherLibraryCanBeLoadedAndReloaded()
+    {
+        var unavailable = Path.Combine(_root, "unavailable");
+        using (var missing = new TemplateLibrary(unavailable))
+        {
+            var snapshot = await missing.GetSnapshotAsync();
+            Assert.False(snapshot.ScanSucceeded);
+            Assert.Contains(snapshot.Errors, error => error.Contains("unavailable", StringComparison.OrdinalIgnoreCase));
+        }
+
+        AddPackage("template", "local");
+        using var local = new TemplateLibrary(_root);
+        var localSnapshot = await local.GetSnapshotAsync();
+        Assert.Contains(localSnapshot.Packages, package => package.Identity.Id == "local");
+
+        var sampleRoot = Path.Combine(AppContext.BaseDirectory, "Samples", "TemplateLibrary");
+        using var selected = new TemplateLibrary(sampleRoot);
+        var selectedSnapshot = await selected.GetSnapshotAsync();
+        Assert.True(selectedSnapshot.ScanSucceeded, string.Join("; ", selectedSnapshot.Errors));
+        Assert.Equal(5, selectedSnapshot.Packages.Count(package => package.Identity.Kind == "template"));
+        Assert.NotEqual(localSnapshot.Fingerprint, selectedSnapshot.Fingerprint);
+
+        var reloaded = await selected.ReloadAsync();
+        Assert.True(reloaded.ScanSucceeded, string.Join("; ", reloaded.Errors));
+        Assert.Equal(selectedSnapshot.Fingerprint, reloaded.Fingerprint);
+    }
+
+    [Fact]
     public async Task PathsAndDuplicateKeysAreRejected()
     {
         var directory = AddPackage("template", "unsafe");
