@@ -1,4 +1,5 @@
 using System.Text;
+using System.Net;
 
 namespace ScormFactory.Core;
 
@@ -124,23 +125,31 @@ public sealed class CourseRenderService
         var pages = new List<RenderedCoursePage>();
         try
         {
+            var quizPages = course.Pages
+                .Where(item => item.TemplateVersion is not null &&
+                    item.TemplateId.Equals("QUIZ-01", StringComparison.OrdinalIgnoreCase))
+                .Select(item => item.Id)
+                .ToArray();
+            var quizCount = quizPages.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var quizIds = string.Join(",", quizPages);
             for (var i = 0; i < course.Pages.Count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var page = course.Pages[i];
-                var quizPages = course.Pages
-                    .Where(item => item.TemplateId.Equals("QUIZ-01", StringComparison.OrdinalIgnoreCase))
-                    .ToArray();
+                var navigation = NavigationBuilder.Build(fileNames, i);
+                if (page.TemplateVersion is null && versioned is not null)
+                    navigation += $"<span hidden data-scorm-course data-course=\"{WebUtility.HtmlEncode(course.Identifier)}\" " +
+                        $"data-total=\"{quizCount}\" data-pages=\"{WebUtility.HtmlEncode(quizIds)}\"></span>";
                 var system = new Dictionary<string, string>
                 {
                     ["courseTitle"] = course.Title,
                     ["language"] = course.Language,
                     ["courseIdentifier"] = course.Identifier,
                     ["pageId"] = page.Id,
-                    ["quizPageCount"] = quizPages.Length.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["quizPageIds"] = string.Join(",", quizPages.Select(item => item.Id)),
+                    ["quizPageCount"] = quizCount,
+                    ["quizPageIds"] = quizIds,
                     ["pagePosition"] = $"Page {i + 1} of {course.Pages.Count}",
-                    [TemplateRenderer.TrustedHtmlSystemKey] = NavigationBuilder.Build(fileNames, i)
+                    [TemplateRenderer.TrustedHtmlSystemKey] = navigation
                 };
                 var rendered = page.TemplateVersion is null
                     ? TemplateRenderer.Render(templates[page.TemplateId], page.TemplateId, page.Id, page.Content, system)

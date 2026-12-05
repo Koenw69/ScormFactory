@@ -527,6 +527,37 @@ public sealed class VersionedRenderingTests : IDisposable
     }
 
     [Fact]
+    public async Task MixedCourseCountsOnlyVersionedQuizPagesAndProvidesMetadataToLegacyFinish()
+    {
+        var legacySource = Path.Combine(AppContext.BaseDirectory, "Samples", "Templates");
+        foreach (var file in Directory.EnumerateFiles(legacySource, "*", SearchOption.AllDirectories))
+        {
+            var destination = Path.Combine(_library, Path.GetRelativePath(legacySource, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(file, destination);
+        }
+        File.Copy(Path.Combine(_library, "text-page.html"), Path.Combine(_library, "QUIZ-01.html"));
+        var root = JsonNode.Parse(Project(Fixture("QUIZ-01", "examples/minimal.json"), "QUIZ-01"))!.AsObject();
+        root["pages"]!.AsArray().Add(new JsonObject
+        {
+            ["id"] = "legacy",
+            ["templateId"] = "QUIZ-01",
+            ["content"] = new JsonObject { ["title"] = "Legacy", ["introduction"] = "Intro", ["body"] = "Text" }
+        });
+
+        var result = await new CourseRenderService().RenderAsync(root.ToJsonString(), _library);
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Contains("data-total=\"1\"", result.Pages[0].Html);
+        Assert.Contains("data-pages=\"one\"", result.Pages[0].Html);
+        var legacy = new HtmlParser().ParseDocument(result.Pages[1].Html)
+            .QuerySelector("[data-scorm-course]");
+        Assert.NotNull(legacy);
+        Assert.Equal("course", legacy.GetAttribute("data-course"));
+        Assert.Equal("1", legacy.GetAttribute("data-total"));
+        Assert.Equal("one", legacy.GetAttribute("data-pages"));
+    }
+
+    [Fact]
     public async Task MissingVariablesAndMissingOutputResourcesAreErrors()
     {
         var path = Path.Combine(_library, "templates/INF-01/1.0.0/page.sbn");

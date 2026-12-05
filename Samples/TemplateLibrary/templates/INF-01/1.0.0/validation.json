@@ -1,31 +1,31 @@
 {
   "formatVersion": "1.0",
-  "snapshotFingerprint": "sha256:f02682cdf7850c282f9ae62fc9994dda63859d26f66f14efad3b45152e5aee6e",
-  "validatedAtUtc": "2026-12-04",
+  "snapshotFingerprint": "sha256:a66c4accabfcacdc229dc5952443bf8a50d68c6f8ce20c6e35e4db703a715006",
+  "validatedAtUtc": "2026-12-05",
   "checks": {
     "javascript": {
       "passed": true,
-      "tool": "Playwright manual browser check",
-      "version": "HeadlessChrome 158.0.0.0",
-      "details": "Finish button displays preview-only completion without an LMS API."
+      "tool": "Chrome DevTools Protocol and Node.js test runner",
+      "version": "Chrome 158.0.8127.88 / Node.js 26.13.0",
+      "details": "Preview completion checked for standard, minimal and extensive fixtures."
     },
     "accessibility": {
       "passed": true,
-      "tool": "Playwright manual browser check",
-      "version": "HeadlessChrome 158.0.0.0",
-      "details": "Language, main heading, navigation and finish button names, focus and visible outline checked."
+      "tool": "Chrome DevTools Protocol",
+      "version": "Chrome 158.0.8127.88",
+      "details": "Document language, main heading and navigation checked."
     },
     "responsive": {
       "passed": true,
-      "tool": "Playwright manual browser check",
-      "version": "HeadlessChrome 158.0.0.0",
-      "details": "No horizontal overflow at 320, 768 and 1280 pixels; minimal and extensive content checked at 320 pixels."
+      "tool": "Chrome DevTools Protocol",
+      "version": "Chrome 158.0.8127.88",
+      "details": "Standard, minimal and extensive fixtures checked for horizontal overflow at 320, 768 and 1280 pixels."
     },
     "runtime": {
       "passed": true,
-      "tool": "Playwright mock SCORM API",
-      "version": "HeadlessChrome 158.0.0.0",
-      "details": "Mock SCORM 1.2 initialize, incomplete, completed, commit and finish calls checked."
+      "tool": "Chrome DevTools Protocol and Node.js test runner",
+      "version": "Chrome 158.0.8127.88 / Node.js 26.13.0",
+      "details": "Mock SCORM initialization, completion, commit and finish calls checked in browser; runtime tests passed."
     }
   }
 }

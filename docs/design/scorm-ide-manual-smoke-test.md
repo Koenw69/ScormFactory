@@ -52,5 +52,20 @@ until completed on their respective platforms.
 - [ ] Confirm the app remains usable after resizing the desktop window and that keyboard focus remains
       visible while navigating controls.
 
+## Versioned template library acceptance
+
+- [ ] Copy the complete `TemplateLibrary` into the configured template folder and confirm the IDE reports
+      all five enabled templates and their dependencies.
+- [ ] Change a template file while the app is running; confirm a new render uses the edit without restart.
+- [ ] Temporarily make the selected package invalid, confirm preview/export reports a clear error and does
+      not write a partial course, then restore the file and verify recovery.
+- [ ] Open each installed development test project: Text Only, Text and Image, Process Steps, Accordion,
+      and Single Choice. Confirm IDE preview and generated HTML agree.
+- [ ] For Accordion, check collapsed initial state and keyboard operation. For Single Choice, check
+      required-answer feedback, resubmission, score restoration after navigation and completion reporting.
+- [ ] Export the Single Choice project, inspect the SCORM ZIP, and verify that the learner page launches.
+- [ ] In a real target LMS, confirm question navigation, the quiz score and completion. Record the LMS
+      name/version, test date and results; mock SCORM API tests alone are insufficient.
+
 The native OS titlebar close is not currently intercepted for unsaved-change confirmation. Use **File >
 Exit** when testing the supported Save/Discard/Cancel exit flow.
