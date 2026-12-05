@@ -92,7 +92,7 @@ tracks package and library configuration contents, not the application version. 
 invalidate the sample evidence. Catalogue eligibility does not replace target-LMS or desktop acceptance
 testing.
 
-Phase 3 supports INF-01, INF-02 and INF-14, reusable versioned components, one layout and one theme.
+The library supports INF-01, INF-02, INF-14 and INT-01, reusable versioned components, one layout and one theme.
 For INF-02, project image paths are relative to the project JSON's folder. PNG, JPEG, GIF and WebP
 images are accepted only after path, symlink and file-signature checks; SVG is rejected. Media is copied
 to deterministic, content-hashed root-level files in preview and export. Components are invoked from a
@@ -106,7 +106,11 @@ Templates and components are trusted presentation code, not a sandbox for untrus
 
 Open the installed `development tests/Text and Image.json` with its neighboring `media/` folder to preview the
 responsive text-and-image template. `development tests/Process Steps.json` demonstrates the ordered
-process-steps template. The component packages and both templates are under `Samples/TemplateLibrary/`.
+process-steps template. The component packages and templates are under `Samples/TemplateLibrary/`.
+`development tests/Accordion.json` demonstrates INT-01: sections start collapsed when JavaScript
+loads, work with Enter and Space, and remain readable without JavaScript.
+
+Run the component interaction checks with `node --test tests/accordion.test.mjs`.
 
 **macOS (sandbox):** a stored path does not grant access. `Platforms/MacCatalyst/Entitlements.plist` enables
 the app sandbox, `files.user-selected.read-write` and `files.bookmarks.app-scope`. The chosen output folder is

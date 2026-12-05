@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using AngleSharp.Html.Parser;
 using ScormFactory.Core;
 using Xunit;
 
@@ -69,6 +70,7 @@ public sealed class VersionedRenderingTests : IDisposable
     [InlineData("Text and Image.json")]
     [InlineData("Process Steps.json")]
     [InlineData("Legacy Two Page.json")]
+    [InlineData("Accordion.json")]
     public async Task ReadyToCopyProjectsRenderAndPackageWithSuppliedFactory(string name)
     {
         var resources = Path.Combine(AppContext.BaseDirectory, "Ready to Copy");
@@ -170,6 +172,9 @@ public sealed class VersionedRenderingTests : IDisposable
     [InlineData("INF-14", "examples/standard.json")]
     [InlineData("INF-14", "examples/minimal.json")]
     [InlineData("INF-14", "examples/extensive.json")]
+    [InlineData("INT-01", "examples/standard.json")]
+    [InlineData("INT-01", "examples/minimal.json")]
+    [InlineData("INT-01", "examples/extensive.json")]
     public async Task PhaseThreeTemplatesRenderExamplesWithReusableComponents(string templateId, string fixture)
     {
         var sourceFolder = Path.Combine(_library, "templates", templateId, "1.0.0");
@@ -177,7 +182,7 @@ public sealed class VersionedRenderingTests : IDisposable
             Project(Fixture(templateId, fixture), templateId), _library, projectFolder: sourceFolder);
         Assert.True(result.Success, string.Join("; ", result.Errors));
         Assert.Contains("<h1>", result.Pages[0].Html);
-        Assert.Contains("shared.css", result.Pages[0].Html);
+        Assert.Contains(templateId == "INT-01" ? "accordion.css" : "shared.css", result.Pages[0].Html);
         Assert.True(result.LibraryVersion!.Packages.ContainsKey($"template/{templateId}/1.0.0"));
         if (templateId == "INF-02")
         {
@@ -186,11 +191,16 @@ public sealed class VersionedRenderingTests : IDisposable
             Assert.Contains(result.Assets.Keys, name => name.StartsWith("media-", StringComparison.Ordinal));
             Assert.True(result.LibraryVersion.Packages.ContainsKey("component/image/1.0.0"));
         }
-        else
+        else if (templateId == "INF-14")
         {
             Assert.Contains("<ol class=\"process-steps\">", result.Pages[0].Html);
             Assert.Contains("<li>", result.Pages[0].Html);
             Assert.True(result.LibraryVersion.Packages.ContainsKey("component/steps/1.0.0"));
+        }
+        else
+        {
+            Assert.Contains("accordion.js", result.Assets.Keys);
+            Assert.True(result.LibraryVersion.Packages.ContainsKey("component/accordion/1.0.0"));
         }
     }
 
@@ -271,6 +281,7 @@ public sealed class VersionedRenderingTests : IDisposable
     [Theory]
     [InlineData("INF-02")]
     [InlineData("INF-14")]
+    [InlineData("INT-01")]
     public async Task PhaseThreeTemplatesRejectInvalidExamples(string templateId)
     {
         var result = await new CourseRenderService().RenderAsync(
@@ -278,6 +289,32 @@ public sealed class VersionedRenderingTests : IDisposable
             projectFolder: Path.Combine(_library, "templates", templateId, "1.0.0"));
         Assert.False(result.Success);
         Assert.Contains(result.Errors, error => error.Contains("schema", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task AccordionInstancesHaveDistinctControlsAndSafeInitiallyVisibleContent()
+    {
+        var page = Path.Combine(_library, "templates", "INT-01", "1.0.0", "page.sbn");
+        await File.AppendAllTextAsync(page, "\n{{ component.render \"accordion@1.0.0\" \"sections\" }}");
+        var json = Project("""
+            {"title":"Info","sections":[{"title":"<Overview>","body":"<script>alert(1)</script>"},{"title":"Details","body":"More"}]}
+            """, "INT-01");
+        var rendered = await new CourseRenderService().RenderAsync(json, _library);
+        Assert.True(rendered.Success, string.Join("; ", rendered.Errors));
+        var document = new HtmlParser().ParseDocument(rendered.Pages[0].Html);
+        var buttons = document.QuerySelectorAll(".accordion-trigger");
+        Assert.Equal(4, buttons.Length);
+        var ids = buttons.Select(button => button.GetAttribute("aria-controls")).ToArray();
+        Assert.Equal(ids.Length, ids.Distinct(StringComparer.Ordinal).Count());
+        foreach (var button in buttons)
+        {
+            var panel = document.GetElementById(button.GetAttribute("aria-controls")!);
+            Assert.NotNull(panel);
+            Assert.False(panel.HasAttribute("hidden"));
+            Assert.Equal("true", button.GetAttribute("aria-expanded"));
+        }
+        Assert.Equal("<Overview>", buttons[0].TextContent);
+        Assert.DoesNotContain("<script>alert(1)</script>", rendered.Pages[0].Html);
     }
 
     [Fact]
@@ -556,10 +593,11 @@ public sealed class VersionedRenderingTests : IDisposable
         using var catalogue = JsonDocument.Parse(await library.GetCatalogueJsonAsync());
         var templates = catalogue.RootElement.GetProperty("templates").EnumerateArray()
             .ToDictionary(item => item.GetProperty("id").GetString()!, StringComparer.Ordinal);
-        Assert.Equal(new[] { "INF-01", "INF-02", "INF-14" }, templates.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { "INF-01", "INF-02", "INF-14", "INT-01" }, templates.Keys.Order(StringComparer.Ordinal));
         Assert.Equal("image", templates["INF-02"].GetProperty("dependencies")[0].GetProperty("id").GetString());
         Assert.Equal("1.0.0", templates["INF-02"].GetProperty("dependencies")[0].GetProperty("version").GetString());
         Assert.Equal("steps", templates["INF-14"].GetProperty("dependencies")[0].GetProperty("id").GetString());
+        Assert.Equal("accordion", templates["INT-01"].GetProperty("dependencies")[0].GetProperty("id").GetString());
     }
 
     [Fact]

@@ -1,0 +1,31 @@
+{
+  "formatVersion": "1.0",
+  "snapshotFingerprint": "sha256:daeb631fa9e23773dc8892b74f15e9eda31359726031b44429b96c2b14d600ca",
+  "validatedAtUtc": "2026-12-05",
+  "checks": {
+    "javascript": {
+      "passed": true,
+      "tool": "Playwright browser check",
+      "version": "HeadlessChrome 158.0.0.0",
+      "details": "Enter and Space toggled sections independently; content remained available when scripts were disabled."
+    },
+    "accessibility": {
+      "passed": true,
+      "tool": "Playwright browser check",
+      "version": "HeadlessChrome 158.0.0.0",
+      "details": "Named buttons, unique panel IDs, expanded states, Tab and Shift+Tab navigation, and visible keyboard focus were checked."
+    },
+    "responsive": {
+      "passed": true,
+      "tool": "Playwright browser check",
+      "version": "HeadlessChrome 158.0.0.0",
+      "details": "Sample sections displayed without horizontal overflow at 320, 768 and 1280 pixels."
+    },
+    "runtime": {
+      "passed": true,
+      "tool": "Playwright mock SCORM API",
+      "version": "HeadlessChrome 158.0.0.0",
+      "details": "Mock SCORM 1.2 initialize, incomplete, completed, commit and finish calls succeeded. Real LMS acceptance has not been performed."
+    }
+  }
+}

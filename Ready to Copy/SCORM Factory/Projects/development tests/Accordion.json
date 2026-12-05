@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "1.1",
+  "course": { "title": "Accordion example", "identifier": "accordion-example", "language": "en" },
+  "pages": [
+    {
+      "id": "information",
+      "templateId": "INT-01",
+      "templateVersion": "1.0.0",
+      "content": {
+        "title": "More information",
+        "sections": [
+          { "title": "Overview", "body": "Read the overview." },
+          { "title": "Details", "body": "Read the details." }
+        ]
+      }
+    }
+  ]
+}

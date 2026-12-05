@@ -1,0 +1,23 @@
+{
+  "formatVersion": "1.0",
+  "kind": "template",
+  "id": "INT-01",
+  "version": "1.0.0",
+  "name": "Accordion",
+  "description": "Expandable sections with keyboard-accessible controls.",
+  "enabled": true,
+  "files": {
+    "html": "page.sbn",
+    "schema": "schema.json",
+    "thumbnail": "thumbnail.svg",
+    "examples": {
+      "standard": "examples/standard.json",
+      "minimal": "examples/minimal.json",
+      "extensive": "examples/extensive.json",
+      "invalid": "tests/invalid.json"
+    }
+  },
+  "dependencies": [
+    { "kind": "component", "id": "accordion", "version": "1.0.0" }
+  ]
+}
