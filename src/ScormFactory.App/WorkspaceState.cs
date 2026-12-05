@@ -183,61 +183,18 @@ public sealed class WorkspaceState
 }
 
 public sealed class PageDocument(string pageId, string text)
+    : TextDocumentSession(pageId, text, TextDocumentLanguage.Json)
 {
-    private const int HistoryLimit = 100;
-    private readonly List<string> _undo = new();
-    private readonly List<string> _redo = new();
-
     public string PageId { get; } = pageId;
-    public string Text { get; set; } = text;
-    public string SavedText { get; private set; } = text;
     public string LastValidText { get; set; } = text;
-    public bool IsDirty => !string.Equals(Text, SavedText, StringComparison.Ordinal);
     public bool IsValid { get; set; } = true;
     public string? ValidationError { get; set; }
-    public bool CanUndo => _undo.Count > 0;
-    public bool CanRedo => _redo.Count > 0;
 
-    public void RecordEdit(string previousText, string newText)
+    public override void MarkSaved()
     {
-        if (previousText == newText) return;
-        PushHistory(_undo, previousText);
-        _redo.Clear();
-    }
-
-    public string? Undo()
-    {
-        if (_undo.Count == 0) return null;
-        PushHistory(_redo, Text);
-        var index = _undo.Count - 1;
-        var text = _undo[index];
-        _undo.RemoveAt(index);
-        return text;
-    }
-
-    public string? Redo()
-    {
-        if (_redo.Count == 0) return null;
-        PushHistory(_undo, Text);
-        var index = _redo.Count - 1;
-        var text = _redo[index];
-        _redo.RemoveAt(index);
-        return text;
-    }
-
-    public void MarkSaved()
-    {
-        SavedText = Text;
+        base.MarkSaved();
         LastValidText = Text;
         ValidationError = null;
         IsValid = true;
-        _undo.Clear();
-        _redo.Clear();
-    }
-
-    private static void PushHistory(List<string> history, string text)
-    {
-        if (history.Count == HistoryLimit) history.RemoveAt(0);
-        history.Add(text);
     }
 }

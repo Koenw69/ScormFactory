@@ -20,6 +20,8 @@ public partial class MainPage : ContentPage
     private readonly SemaphoreSlim _previewWriteGate = new(1, 1);
     private readonly List<string> _retiredPreviewDirectories = new();
     private readonly WorkspaceState _workspace = new();
+    private readonly IdeWorkspaceState _ideWorkspace = new();
+    private readonly FileTextDocumentStore _fileDocumentStore = new();
     private readonly TemplateLibrarySession _templateLibrarySession = new();
     private readonly Dictionary<string, Editor> _pageContentEditors = new(StringComparer.Ordinal);
     private CancellationTokenSource? _previewRefreshCancellation;
@@ -43,6 +45,7 @@ public partial class MainPage : ContentPage
     private bool _updatingPageList;
     private bool _navigationReady;
     private bool _loadingEditor;
+    private bool _loadingAuthoringEditor;
     private bool _preferencesReady;
     private bool _windowCloseAuthorized;
     private bool _windowClosePromptInProgress;
@@ -60,6 +63,7 @@ public partial class MainPage : ContentPage
         _projects = projects;
         _projectAccess = projectAccess;
         _navigationReady = true;
+        UpdateWorkspacePresentation();
         PreviewPane.SizeChanged += (_, _) =>
         {
             if (ViewportPicker.SelectedItem?.ToString() == "Desktop")
@@ -162,6 +166,337 @@ public partial class MainPage : ContentPage
         TemplateFolderLabel.Text = _templateLibraryFolder is null
             ? "Template Library: not configured"
             : $"Template Library: {_templateLibraryFolder}";
+
+    private void OnCourseWorkspace(object? sender, EventArgs e) => SetIdeWorkspace(IdeWorkspace.Course);
+    private void OnTemplateWorkspace(object? sender, EventArgs e) => SetIdeWorkspace(IdeWorkspace.Template);
+    private void OnComponentWorkspace(object? sender, EventArgs e) => SetIdeWorkspace(IdeWorkspace.Component);
+
+    private void SetIdeWorkspace(IdeWorkspace workspace)
+    {
+        if (_ideWorkspace.ActiveWorkspace == workspace) return;
+        _ideWorkspace.SwitchTo(workspace);
+        UpdateWorkspacePresentation();
+        if (workspace == IdeWorkspace.Course)
+        {
+            RefreshNavigation();
+            RefreshProjectHeader();
+            RefreshCurrentInspectorView();
+        }
+        else
+        {
+            RenderAuthoringWorkspace();
+        }
+        UpdateCommandState();
+    }
+
+    private void UpdateWorkspacePresentation()
+    {
+        var isCourse = _ideWorkspace.ActiveWorkspace == IdeWorkspace.Course;
+        LeftPanelGrid.IsVisible = MainContentGrid.IsVisible = isCourse;
+        AuthoringExplorer.IsVisible = AuthoringMainContent.IsVisible = !isCourse;
+        CourseWorkspaceButton.BackgroundColor = isCourse ? Color.FromArgb("#D7E5FF") : Colors.White;
+        TemplateWorkspaceButton.BackgroundColor = _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template
+            ? Color.FromArgb("#D7E5FF") : Colors.White;
+        ComponentWorkspaceButton.BackgroundColor = _ideWorkspace.ActiveWorkspace == IdeWorkspace.Component
+            ? Color.FromArgb("#D7E5FF") : Colors.White;
+        OpenDocumentButton.IsVisible = OpenDocumentMenuItem.IsEnabled = !isCourse;
+        NewProjectButton.IsVisible = OpenProjectButton.IsVisible = CloseProjectButton.IsVisible =
+            SaveAsButton.IsVisible = !OpenDocumentButton.IsVisible;
+        PreviewButton.IsVisible = ValidateButton.IsVisible = ExportButton.IsVisible =
+            PackageButton.IsVisible = ReportsButton.IsVisible = isCourse;
+        UpdateCommandState();
+    }
+
+    private async void OnOpenAuthoringDocument(object? sender, EventArgs e)
+    {
+        if (_ideWorkspace.ActiveDocumentWorkspace is not { } documents || _workspace.IsBusy) return;
+        try
+        {
+            var file = await FilePicker.Default.PickAsync(new PickOptions
+            {
+                PickerTitle = "Open a text document"
+            });
+            if (file is null) return;
+            if (string.IsNullOrWhiteSpace(file.FullPath))
+                throw new IOException("The selected file does not have a writable local path.");
+
+            var path = Path.GetFullPath(file.FullPath);
+            await _projectAccess.RememberAccessAsync(path);
+            var existing = documents.Documents.FirstOrDefault(document =>
+                string.Equals(document.Id, path, OperatingSystem.IsWindows()
+                    ? StringComparison.OrdinalIgnoreCase
+                    : StringComparison.Ordinal));
+            var document = existing ?? await _fileDocumentStore.OpenAsync(path);
+            documents.Open(document);
+            RenderAuthoringWorkspace();
+            SetStatus($"Opened document: {path}");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not open document: {ex.Message}", isError: true);
+        }
+        UpdateCommandState();
+    }
+
+    private void RenderAuthoringWorkspace(bool reloadEditor = true)
+    {
+        var isTemplate = _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template;
+        var documents = _ideWorkspace.ActiveDocumentWorkspace;
+        AuthoringExplorerHeading.Text = isTemplate ? "Template Explorer" : "Component Explorer";
+        AuthoringWorkspaceTitle.Text = isTemplate ? "Template Designer" : "Component Designer";
+        AuthoringWorkspaceSummary.Text = isTemplate
+            ? "Open a text document to edit it. Package discovery and management are planned for Phase 2."
+            : "Open a text document to edit it. Component discovery and management are planned for Phase 4.";
+
+        AuthoringDocumentList.Children.Clear();
+        AuthoringDocumentTabs.Children.Clear();
+        if (documents is not null)
+        {
+            foreach (var document in documents.Documents)
+            {
+                var select = new Button
+                {
+                    Text = $"{(document.IsDirty ? "* " : "")}{Path.GetFileName(document.Id)}",
+                    FontSize = 11,
+                    Padding = new Thickness(8, 4),
+                    HorizontalOptions = LayoutOptions.Fill,
+                    BackgroundColor = document.Id == documents.ActiveDocumentId
+                        ? Color.FromArgb("#D7E5FF") : Colors.Transparent,
+                    Command = new Command(() =>
+                    {
+                        documents.Select(document.Id);
+                        RenderAuthoringWorkspace();
+                    })
+                };
+                AuthoringDocumentList.Children.Add(select);
+
+                var tab = new Grid
+                {
+                    ColumnDefinitions = new ColumnDefinitionCollection
+                    {
+                        new ColumnDefinition { Width = GridLength.Star },
+                        new ColumnDefinition { Width = GridLength.Auto }
+                    },
+                    ColumnSpacing = 2,
+                    BackgroundColor = document.Id == documents.ActiveDocumentId
+                        ? Color.FromArgb("#D7E5FF") : Color.FromArgb("#F3F5FA")
+                };
+                var tabSelect = new Button
+                {
+                    Text = $"{Path.GetFileName(document.Id)}{(document.IsDirty ? " *" : "")}",
+                    FontSize = 11,
+                    Padding = new Thickness(8, 3),
+                    BackgroundColor = Colors.Transparent,
+                    Command = new Command(() =>
+                    {
+                        documents.Select(document.Id);
+                        RenderAuthoringWorkspace();
+                    })
+                };
+                var close = new Button
+                {
+                    Text = "×",
+                    FontSize = 11,
+                    Padding = new Thickness(6, 3),
+                    BackgroundColor = Colors.Transparent,
+                    Command = new Command(async () => await CloseAuthoringDocumentAsync(documents, document))
+                };
+                tab.Children.Add(tabSelect);
+                Grid.SetColumn(close, 1);
+                tab.Children.Add(close);
+                AuthoringDocumentTabs.Children.Add(tab);
+            }
+        }
+
+        var active = documents?.ActiveDocument;
+        if (reloadEditor)
+        {
+            _loadingAuthoringEditor = true;
+            try { AuthoringDocumentEditor.Text = active?.Text ?? string.Empty; }
+            finally { _loadingAuthoringEditor = false; }
+        }
+
+        var fileDocument = active as FileTextDocumentSession;
+        AuthoringWorkspaceStatus.Text = active is null
+            ? "No document open"
+            : $"{(active.IsDirty ? "Unsaved" : "Saved")} — {active.Language}";
+        AuthoringWorkspaceSummary.Text = active?.Id ??
+            (isTemplate
+                ? "Open a text document to edit it. Package discovery and management are planned for Phase 2."
+                : "Open a text document to edit it. Component discovery and management are planned for Phase 4.");
+        AuthoringDocumentEditor.IsEnabled = active is not null && !_workspace.IsBusy;
+        AuthoringSearchEntry.IsEnabled = active is not null && !_workspace.IsBusy;
+        AuthoringReplaceEntry.IsEnabled = active is not null && !_workspace.IsBusy;
+        AuthoringFindNextButton.IsEnabled = active is not null && !_workspace.IsBusy;
+        AuthoringReplaceButton.IsEnabled = active is not null && !_workspace.IsBusy;
+        AuthoringUndoButton.IsEnabled = AuthoringRedoButton.IsEnabled = false;
+        AuthoringLineNumbers.Text = active is null
+            ? "1"
+            : string.Join(Environment.NewLine,
+                Enumerable.Range(1, Math.Max(1, active.Text.Count(character => character == '\n') + 1)));
+        AuthoringDiagnosticsLabel.Text = active is null
+            ? ""
+            : string.Join(Environment.NewLine, active.Diagnostics.Select(item =>
+                item.Line is null
+                    ? item.Message
+                    : $"{item.Line}{(item.Column is null ? "" : $":{item.Column}")}: {item.Message}"));
+        AuthoringLanguageLabel.Text = fileDocument?.HasExternalChanges == true
+            ? $"{active?.Language} — file changed outside the editor; saving is blocked until resolved."
+            : $"{active?.Language.ToString() ?? "PlainText"} — plain-text control; syntax coloring is not active.";
+        UpdateAuthoringSearchResult();
+        UpdateCommandState();
+    }
+
+    private void OnAuthoringDocumentTextChanged(object? sender, TextChangedEventArgs e)
+    {
+        var document = _ideWorkspace.ActiveDocumentWorkspace?.ActiveDocument;
+        if (_loadingAuthoringEditor || document is null) return;
+        document.RecordEdit(e.OldTextValue ?? string.Empty, e.NewTextValue ?? string.Empty);
+        document.Text = e.NewTextValue ?? string.Empty;
+        document.SetDiagnostics(Array.Empty<TextDocumentDiagnostic>());
+        RenderAuthoringWorkspace(reloadEditor: false);
+    }
+
+    private void OnAuthoringSearchChanged(object? sender, TextChangedEventArgs e) =>
+        UpdateAuthoringSearchResult();
+
+    private void UpdateAuthoringSearchResult()
+    {
+        var text = _ideWorkspace.ActiveDocumentWorkspace?.ActiveDocument?.Text ?? string.Empty;
+        var term = AuthoringSearchEntry.Text;
+        if (string.IsNullOrEmpty(term))
+        {
+            AuthoringWorkspaceStatus.Text = _ideWorkspace.ActiveDocumentWorkspace?.ActiveDocument is { } document
+                ? $"{(document.IsDirty ? "Unsaved" : "Saved")} — {document.Language}"
+                : "No document open";
+            return;
+        }
+        var count = 0;
+        var index = 0;
+        while ((index = text.IndexOf(term, index, StringComparison.OrdinalIgnoreCase)) >= 0)
+        {
+            count++;
+            index += term.Length;
+        }
+        var status = count == 0 ? "No matches" : $"{count} match{(count == 1 ? "" : "es")}";
+        AuthoringWorkspaceStatus.Text = status;
+    }
+
+    private void OnAuthoringFindNext(object? sender, EventArgs e)
+    {
+        var document = _ideWorkspace.ActiveDocumentWorkspace?.ActiveDocument;
+        var term = AuthoringSearchEntry.Text;
+        if (document is null || string.IsNullOrEmpty(term)) return;
+        var start = Math.Clamp(
+            AuthoringDocumentEditor.CursorPosition + AuthoringDocumentEditor.SelectionLength, 0, document.Text.Length);
+        var index = document.Text.IndexOf(term, start, StringComparison.OrdinalIgnoreCase);
+        if (index < 0) index = document.Text.IndexOf(term, StringComparison.OrdinalIgnoreCase);
+        if (index < 0) return;
+        AuthoringDocumentEditor.CursorPosition = index;
+        AuthoringDocumentEditor.SelectionLength = term.Length;
+        AuthoringDocumentEditor.Focus();
+    }
+
+    private void OnAuthoringReplaceAll(object? sender, EventArgs e)
+    {
+        var document = _ideWorkspace.ActiveDocumentWorkspace?.ActiveDocument;
+        if (document is null) return;
+        var count = document.ReplaceAll(AuthoringSearchEntry.Text ?? "", AuthoringReplaceEntry.Text ?? "");
+        if (count > 0)
+        {
+            _loadingAuthoringEditor = true;
+            try { AuthoringDocumentEditor.Text = document.Text; }
+            finally { _loadingAuthoringEditor = false; }
+            RenderAuthoringWorkspace(reloadEditor: false);
+        }
+        SetStatus(count == 0 ? "No matching text was found." : $"Replaced {count} occurrence(s).");
+    }
+
+    private void ApplyAuthoringEditorHistory(string? text)
+    {
+        var document = _ideWorkspace.ActiveDocumentWorkspace?.ActiveDocument;
+        if (document is null || text is null) return;
+        document.Text = text;
+        _loadingAuthoringEditor = true;
+        try { AuthoringDocumentEditor.Text = text; }
+        finally { _loadingAuthoringEditor = false; }
+        RenderAuthoringWorkspace(reloadEditor: false);
+    }
+
+    private async Task<bool> SaveAuthoringDocumentAsync(
+        FileTextDocumentSession? fileDocument = null)
+    {
+        fileDocument ??= _ideWorkspace.ActiveDocumentWorkspace?.ActiveDocument as FileTextDocumentSession;
+        if (fileDocument is null) return false;
+        if (!fileDocument.IsDirty) return true;
+        if (_workspace.IsBusy) return false;
+
+        SetBusy(true);
+        try
+        {
+            await _projectAccess.RestoreAccessAsync(fileDocument.FilePath);
+            if (await fileDocument.CheckForExternalChangesAsync())
+            {
+                var choice = await DisplayActionSheet(
+                    $"'{Path.GetFileName(fileDocument.FilePath)}' changed outside the editor.",
+                    "Cancel", null, "Reload", "Compare", "Keep Editing");
+                if (choice == "Reload")
+                {
+                    await fileDocument.ReloadAsync();
+                    RenderAuthoringWorkspace();
+                    SetStatus($"Reloaded external changes from: {fileDocument.FilePath}");
+                    return true;
+                }
+                if (choice == "Compare")
+                {
+                    var diskText = await fileDocument.ReadExternalTextAsync();
+                    StatusEditor.Text =
+                        $"EDITOR BUFFER — {fileDocument.FilePath}{Environment.NewLine}{fileDocument.Text}" +
+                        $"{Environment.NewLine}{Environment.NewLine}CURRENT FILE{Environment.NewLine}{diskText}";
+                    StatusLabel.Text = "Compare external changes in Status details; saving remains blocked.";
+                }
+                else
+                {
+                    SetStatus("Save cancelled; the external file was not overwritten.");
+                }
+                return false;
+            }
+
+            await fileDocument.SaveAsync();
+            RenderAuthoringWorkspace();
+            SetStatus($"Saved document: {fileDocument.FilePath}");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not save document: {ex.Message}", isError: true);
+            return false;
+        }
+        finally { SetBusy(false); }
+    }
+
+    private async Task CloseAuthoringDocumentAsync(
+        DocumentWorkspaceSession documents, TextDocumentSession document)
+    {
+        var canContinue = await UnsavedChangesGuard.CanContinueAsync(
+            document.IsDirty,
+            async () =>
+            {
+                var choice = await DisplayActionSheet(
+                    $"Save changes to {Path.GetFileName(document.Id)} before closing?",
+                    "Cancel", null, "Save", "Discard");
+                return choice switch
+                {
+                    "Save" => UnsavedChangesChoice.Save,
+                    "Discard" => UnsavedChangesChoice.Discard,
+                    _ => UnsavedChangesChoice.Cancel
+                };
+            },
+            () => SaveAuthoringDocumentAsync(document as FileTextDocumentSession));
+        if (!canContinue) return;
+        documents.Close(document.Id);
+        RenderAuthoringWorkspace();
+    }
 
     private static string? ResolveLegacyTemplateFolder(string? libraryFolder, string? fallback)
     {
@@ -513,7 +848,13 @@ public partial class MainPage : ContentPage
         UpdateCommandState();
     }
 
-    private async void OnSaveProject(object? sender, EventArgs e) => await SaveProjectAsync();
+    private async void OnSaveProject(object? sender, EventArgs e)
+    {
+        if (_ideWorkspace.ActiveWorkspace == IdeWorkspace.Course)
+            await SaveProjectAsync();
+        else
+            await SaveAuthoringDocumentAsync();
+    }
 
     private async Task<bool> SaveProjectAsync()
     {
@@ -680,17 +1021,45 @@ public partial class MainPage : ContentPage
     private Task<bool> ConfirmUnsavedChangesAsync(bool hasUnsavedChanges, string message) =>
         UnsavedChangesGuard.CanContinueAsync(
             hasUnsavedChanges,
-            async () =>
-            {
-                var choice = await DisplayActionSheet(message, "Cancel", null, "Save", "Discard");
-                return choice switch
-                {
-                    "Save" => UnsavedChangesChoice.Save,
-                    "Discard" => UnsavedChangesChoice.Discard,
-                    _ => UnsavedChangesChoice.Cancel
-                };
-            },
+            () => ChooseUnsavedChangesAsync(message),
             SaveProjectAsync);
+
+    private async Task<UnsavedChangesChoice> ChooseUnsavedChangesAsync(string message)
+    {
+        var choice = await DisplayActionSheet(message, "Cancel", null, "Save", "Discard");
+        return choice switch
+        {
+            "Save" => UnsavedChangesChoice.Save,
+            "Discard" => UnsavedChangesChoice.Discard,
+            _ => UnsavedChangesChoice.Cancel
+        };
+    }
+
+    private Task<bool> ConfirmApplicationUnsavedChangesAsync()
+    {
+        var hasUnsavedChanges = _workspace.HasUnsavedChanges ||
+                                _ideWorkspace.TemplateDocuments.HasUnsavedChanges ||
+                                _ideWorkspace.ComponentDocuments.HasUnsavedChanges;
+        return UnsavedChangesGuard.CanContinueAsync(
+            hasUnsavedChanges,
+            () => ChooseUnsavedChangesAsync(
+                "The application has unsaved course or document changes. Save before closing? " +
+                "Choose Cancel to return to editing."),
+            SaveAllUnsavedChangesAsync);
+    }
+
+    private async Task<bool> SaveAllUnsavedChangesAsync()
+    {
+        if (_workspace.HasUnsavedChanges && !await SaveProjectAsync()) return false;
+        foreach (var document in _ideWorkspace.TemplateDocuments.Documents
+                     .Concat(_ideWorkspace.ComponentDocuments.Documents)
+                     .OfType<FileTextDocumentSession>()
+                     .Where(document => document.IsDirty))
+        {
+            if (!await SaveAuthoringDocumentAsync(document)) return false;
+        }
+        return true;
+    }
 
     public async Task<bool> PrepareWindowCloseAsync()
     {
@@ -705,7 +1074,7 @@ public partial class MainPage : ContentPage
         _windowClosePromptInProgress = true;
         try
         {
-            _windowCloseAuthorized = await ConfirmUnsavedChangesAsync();
+            _windowCloseAuthorized = await ConfirmApplicationUnsavedChangesAsync();
             return _windowCloseAuthorized;
         }
         catch (Exception ex)
@@ -751,6 +1120,12 @@ public partial class MainPage : ContentPage
 
     private void RefreshProjectHeader()
     {
+        if (_ideWorkspace.ActiveWorkspace != IdeWorkspace.Course)
+        {
+            AuthoringWorkspaceTitle.Text = _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template
+                ? "Template Designer" : "Component Designer";
+            return;
+        }
         var project = _workspace.CurrentProject;
         WorkspaceTitleLabel.Text = project is null ? "Workspace" : $"Workspace — {project.Name}";
         ProjectSummaryLabel.Text = project is null
@@ -1219,7 +1594,10 @@ public partial class MainPage : ContentPage
 
     private void OnFind(object? sender, EventArgs e)
     {
-        EditorSearchEntry.Focus();
+        if (_ideWorkspace.ActiveWorkspace == IdeWorkspace.Course)
+            EditorSearchEntry.Focus();
+        else
+            AuthoringSearchEntry.Focus();
     }
 
     private void OnFindNext(object? sender, EventArgs e)
@@ -1234,6 +1612,30 @@ public partial class MainPage : ContentPage
         PageJsonEditor.CursorPosition = index;
         PageJsonEditor.SelectionLength = term.Length;
         PageJsonEditor.Focus();
+    }
+
+    private void OnPageReplaceAll(object? sender, EventArgs e)
+    {
+        var document = _workspace.ActiveDocument;
+        if (document is null) return;
+        var count = document.ReplaceAll(EditorSearchEntry.Text ?? "", EditorReplaceEntry.Text ?? "");
+        if (count == 0)
+        {
+            SetStatus("No matching text was found.");
+            return;
+        }
+
+        _loadingEditor = true;
+        try { PageJsonEditor.Text = document.Text; }
+        finally { _loadingEditor = false; }
+        var isValid = _workspace.UpdateDocument(_projects, document, document.Text);
+        InvalidateValidation();
+        RenderProjectTree();
+        RenderPageList();
+        RenderDocumentTabs();
+        RenderActiveDocument(reloadText: false);
+        HandlePreviewEdit(isValid);
+        SetStatus($"Replaced {count} occurrence(s).");
     }
 
     private void ApplyEditorHistory(string? text)
@@ -1252,8 +1654,21 @@ public partial class MainPage : ContentPage
         HandlePreviewEdit(isValid);
     }
 
-    private void OnUndo(object? sender, EventArgs e) => ApplyEditorHistory(_workspace.ActiveDocument?.Undo());
-    private void OnRedo(object? sender, EventArgs e) => ApplyEditorHistory(_workspace.ActiveDocument?.Redo());
+    private void OnUndo(object? sender, EventArgs e)
+    {
+        if (_ideWorkspace.ActiveWorkspace == IdeWorkspace.Course)
+            ApplyEditorHistory(_workspace.ActiveDocument?.Undo());
+        else
+            ApplyAuthoringEditorHistory(_ideWorkspace.ActiveDocumentWorkspace?.ActiveDocument?.Undo());
+    }
+
+    private void OnRedo(object? sender, EventArgs e)
+    {
+        if (_ideWorkspace.ActiveWorkspace == IdeWorkspace.Course)
+            ApplyEditorHistory(_workspace.ActiveDocument?.Redo());
+        else
+            ApplyAuthoringEditorHistory(_ideWorkspace.ActiveDocumentWorkspace?.ActiveDocument?.Redo());
+    }
 
     private async void OnCopy(object? sender, EventArgs e)
     {
@@ -1263,12 +1678,10 @@ public partial class MainPage : ContentPage
 
     private async void OnCut(object? sender, EventArgs e)
     {
-        var document = _workspace.ActiveDocument;
-        var start = PageJsonEditor.CursorPosition;
-        var length = PageJsonEditor.SelectionLength;
         var selected = GetSelectedEditorText();
-        if (document is null || selected.Length == 0) return;
+        if (selected.Length == 0) return;
         await Clipboard.Default.SetTextAsync(selected);
+        var (start, length) = GetEditorSelection();
         ReplaceEditorSelection(start, length, string.Empty);
     }
 
@@ -1276,11 +1689,23 @@ public partial class MainPage : ContentPage
     {
         var text = await Clipboard.Default.GetTextAsync();
         if (text is null) return;
-        ReplaceEditorSelection(PageJsonEditor.CursorPosition, PageJsonEditor.SelectionLength, text);
+        var (start, length) = GetEditorSelection();
+        ReplaceEditorSelection(start, length, text);
     }
 
     private string GetSelectedEditorText()
     {
+        if (_ideWorkspace.ActiveWorkspace != IdeWorkspace.Course)
+        {
+            var authoringDocument = _ideWorkspace.ActiveDocumentWorkspace?.ActiveDocument;
+            var authoringStart = AuthoringDocumentEditor.CursorPosition;
+            var authoringLength = AuthoringDocumentEditor.SelectionLength;
+            if (authoringDocument is null || authoringLength <= 0 ||
+                authoringStart < 0 || authoringStart + authoringLength > authoringDocument.Text.Length)
+                return string.Empty;
+            return authoringDocument.Text.Substring(authoringStart, authoringLength);
+        }
+
         var document = _workspace.ActiveDocument;
         var start = PageJsonEditor.CursorPosition;
         var length = PageJsonEditor.SelectionLength;
@@ -1288,8 +1713,32 @@ public partial class MainPage : ContentPage
         return document.Text.Substring(start, length);
     }
 
+    private (int Start, int Length) GetEditorSelection() =>
+        _ideWorkspace.ActiveWorkspace == IdeWorkspace.Course
+            ? (PageJsonEditor.CursorPosition, PageJsonEditor.SelectionLength)
+            : (AuthoringDocumentEditor.CursorPosition, AuthoringDocumentEditor.SelectionLength);
+
     private void ReplaceEditorSelection(int start, int length, string replacement)
     {
+        if (_ideWorkspace.ActiveWorkspace != IdeWorkspace.Course)
+        {
+            var authoringDocument = _ideWorkspace.ActiveDocumentWorkspace?.ActiveDocument;
+            if (authoringDocument is null || start < 0 || start + length > authoringDocument.Text.Length) return;
+            var authoringText = authoringDocument.Text.Remove(start, length).Insert(start, replacement);
+            authoringDocument.RecordEdit(authoringDocument.Text, authoringText);
+            authoringDocument.Text = authoringText;
+            _loadingAuthoringEditor = true;
+            try
+            {
+                AuthoringDocumentEditor.Text = authoringText;
+                AuthoringDocumentEditor.CursorPosition = start + replacement.Length;
+                AuthoringDocumentEditor.SelectionLength = 0;
+            }
+            finally { _loadingAuthoringEditor = false; }
+            RenderAuthoringWorkspace(reloadEditor: false);
+            return;
+        }
+
         var document = _workspace.ActiveDocument;
         if (document is null || start < 0 || start + length > document.Text.Length) return;
         var updated = document.Text.Remove(start, length).Insert(start, replacement);
@@ -1706,35 +2155,63 @@ public partial class MainPage : ContentPage
 
     private void UpdateCommandState()
     {
+        var isCourseWorkspace = _ideWorkspace.ActiveWorkspace == IdeWorkspace.Course;
         var hasProject = _workspace.CurrentProject is not null;
         var hasDocument = _workspace.ActiveDocument is not null;
+        var authoringDocument = _ideWorkspace.ActiveDocumentWorkspace?.ActiveDocument;
+        var hasAuthoringDocument = authoringDocument is not null;
+        var hasActiveDirtyDocument = isCourseWorkspace
+            ? _workspace.HasUnsavedChanges
+            : authoringDocument?.IsDirty == true;
         var hasSelectedPage = _workspace.SelectedPageId is not null;
         var project = _workspace.CurrentProject;
         var canOpenPreview = _previewPagePath is not null &&
                              _previewRenderedPageId == _workspace.SelectedPageId;
-        var canEdit = hasDocument && !_workspace.IsBusy;
-        PageJsonEditor.IsEnabled = hasDocument && !_workspace.IsBusy;
-        EditorSearchEntry.IsEnabled = hasDocument && !_workspace.IsBusy;
-        FindNextButton.IsEnabled = hasDocument && !_workspace.IsBusy;
-        ProjectTree.IsEnabled = PageSearch.IsEnabled = PageList.IsEnabled = DocumentTabs.IsEnabled = !_workspace.IsBusy;
-        var canGenerate = hasProject &&
+        var canEdit = isCourseWorkspace && hasDocument && !_workspace.IsBusy;
+        var canEditAuthoring = !isCourseWorkspace && hasAuthoringDocument && !_workspace.IsBusy;
+        PageJsonEditor.IsEnabled = canEdit;
+        EditorSearchEntry.IsEnabled = canEdit;
+        EditorReplaceEntry.IsEnabled = canEdit;
+        ReplaceAllButton.IsEnabled = canEdit;
+        FindNextButton.IsEnabled = canEdit;
+        ProjectTree.IsEnabled = PageSearch.IsEnabled = PageList.IsEnabled = DocumentTabs.IsEnabled =
+            isCourseWorkspace && !_workspace.IsBusy;
+        AuthoringDocumentList.IsEnabled = AuthoringDocumentTabs.IsEnabled =
+            !isCourseWorkspace && !_workspace.IsBusy;
+        AuthoringDocumentEditor.IsEnabled = AuthoringSearchEntry.IsEnabled =
+            AuthoringReplaceEntry.IsEnabled = AuthoringFindNextButton.IsEnabled =
+                AuthoringReplaceButton.IsEnabled = canEditAuthoring;
+        AuthoringUndoButton.IsEnabled = canEditAuthoring && authoringDocument!.CanUndo;
+        AuthoringRedoButton.IsEnabled = canEditAuthoring && authoringDocument!.CanRedo;
+        OpenDocumentMenuItem.IsEnabled = OpenDocumentButton.IsEnabled =
+            AuthoringOpenDocumentButton.IsEnabled = !isCourseWorkspace && !_workspace.IsBusy;
+        CourseWorkspaceButton.IsEnabled = TemplateWorkspaceButton.IsEnabled =
+            ComponentWorkspaceButton.IsEnabled = !_workspace.IsBusy;
+        var canGenerate = isCourseWorkspace && hasProject &&
                           (_templateFolder is not null || _templateLibraryFolder is not null) &&
                           !_workspace.IsBusy;
         NewProjectButton.IsEnabled = NewProjectMenuItem.IsEnabled = !_workspace.IsBusy;
         OpenProjectButton.IsEnabled = OpenProjectMenuItem.IsEnabled = !_workspace.IsBusy;
-        CloseProjectButton.IsEnabled = CloseProjectMenuItem.IsEnabled = hasProject && !_workspace.IsBusy;
-        SaveButton.IsEnabled = SaveMenuItem.IsEnabled = hasProject && _workspace.HasUnsavedChanges && !_workspace.IsBusy;
-        SaveAsButton.IsEnabled = SaveAsMenuItem.IsEnabled = hasProject && !_workspace.IsBusy;
-        ValidateButton.IsEnabled = ValidateProjectMenuItem.IsEnabled = hasProject && !_workspace.IsBusy;
-        ApplyPageSettingsButton.IsEnabled = hasProject && hasSelectedPage &&
+        CloseProjectButton.IsEnabled = CloseProjectMenuItem.IsEnabled = isCourseWorkspace && hasProject && !_workspace.IsBusy;
+        SaveButton.IsEnabled = SaveMenuItem.IsEnabled =
+            (isCourseWorkspace ? hasProject && _workspace.HasUnsavedChanges : authoringDocument?.IsDirty == true) &&
+            !_workspace.IsBusy;
+        SaveAsButton.IsEnabled = SaveAsMenuItem.IsEnabled = isCourseWorkspace && hasProject && !_workspace.IsBusy;
+        ValidateButton.IsEnabled = ValidateProjectMenuItem.IsEnabled =
+            isCourseWorkspace && hasProject && !_workspace.IsBusy;
+        ApplyPageSettingsButton.IsEnabled = isCourseWorkspace && hasProject && hasSelectedPage &&
                                             _workspace.ActiveDocument?.ValidationError is null && !_workspace.IsBusy;
-        ApplyProjectSettingsButton.IsEnabled = hasProject && !_workspace.IsBusy;
+        ApplyProjectSettingsButton.IsEnabled = isCourseWorkspace && hasProject && !_workspace.IsBusy;
         ProjectSettingsChooseFolderButton.IsEnabled = ChooseFolderMenuItem.IsEnabled = ChooseButton.IsEnabled =
-            hasProject && !_workspace.IsBusy;
-        UndoButton.IsEnabled = UndoMenuItem.IsEnabled = canEdit && _workspace.ActiveDocument!.CanUndo;
-        RedoButton.IsEnabled = RedoMenuItem.IsEnabled = canEdit && _workspace.ActiveDocument!.CanRedo;
-        CutMenuItem.IsEnabled = CopyMenuItem.IsEnabled = canEdit;
-        PasteMenuItem.IsEnabled = FindMenuItem.IsEnabled = canEdit;
+            isCourseWorkspace && hasProject && !_workspace.IsBusy;
+        UndoButton.IsEnabled = canEdit && _workspace.ActiveDocument!.CanUndo;
+        RedoButton.IsEnabled = canEdit && _workspace.ActiveDocument!.CanRedo;
+        UndoMenuItem.IsEnabled = (canEdit && _workspace.ActiveDocument!.CanUndo) ||
+                                 (canEditAuthoring && authoringDocument!.CanUndo);
+        RedoMenuItem.IsEnabled = (canEdit && _workspace.ActiveDocument!.CanRedo) ||
+                                 (canEditAuthoring && authoringDocument!.CanRedo);
+        CutMenuItem.IsEnabled = CopyMenuItem.IsEnabled = PasteMenuItem.IsEnabled = FindMenuItem.IsEnabled =
+            canEdit || canEditAuthoring;
         var invalidDocument = _workspace.Documents.FirstOrDefault(document => document.ValidationError is not null);
         ProjectStatusLabel.Text = project is null
             ? "Project: none"
@@ -1753,8 +2230,13 @@ public partial class MainPage : ContentPage
                 _ => Color.FromArgb("#667085")
             };
         MediaStatusLabel.Text = hasProject ? "Media: unavailable (not in schema)" : "Media: unavailable";
-        UnsavedStatusLabel.Text = _workspace.HasUnsavedChanges ? "Unsaved" : "Saved";
-        UnsavedStatusLabel.TextColor = _workspace.HasUnsavedChanges
+        var anyUnsavedChanges = _workspace.HasUnsavedChanges ||
+                                _ideWorkspace.TemplateDocuments.HasUnsavedChanges ||
+                                _ideWorkspace.ComponentDocuments.HasUnsavedChanges;
+        UnsavedStatusLabel.Text = !anyUnsavedChanges
+            ? "Saved"
+            : hasActiveDirtyDocument ? "Unsaved" : "Unsaved in another workspace";
+        UnsavedStatusLabel.TextColor = anyUnsavedChanges
             ? Color.FromArgb("#A15C00")
             : Color.FromArgb("#667085");
         ExportButton.IsEnabled = GenerateMenuItem.IsEnabled = canGenerate;

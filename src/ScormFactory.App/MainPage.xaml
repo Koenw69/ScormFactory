@@ -6,6 +6,7 @@
         <MenuBarItem Text="File">
             <MenuFlyoutItem x:Name="NewProjectMenuItem" Text="New Project" Clicked="OnNewProject" />
             <MenuFlyoutItem x:Name="OpenProjectMenuItem" Text="Open Project..." Clicked="OnOpenProject" />
+            <MenuFlyoutItem x:Name="OpenDocumentMenuItem" Text="Open Document..." Clicked="OnOpenAuthoringDocument" IsEnabled="False" />
             <MenuFlyoutItem x:Name="SaveMenuItem" Text="Save" Clicked="OnSaveProject" IsEnabled="False" />
             <MenuFlyoutItem x:Name="SaveAsMenuItem" Text="Save As..." Clicked="OnSaveAsProject" IsEnabled="False" />
             <MenuFlyoutItem x:Name="CloseProjectMenuItem" Text="Close Project" Clicked="OnCloseProject" IsEnabled="False" />
@@ -55,6 +56,7 @@
             <HorizontalStackLayout Padding="12,7" Spacing="8" VerticalOptions="Center">
                 <Button x:Name="NewProjectButton" Text="New Project" Clicked="OnNewProject" />
                 <Button x:Name="OpenProjectButton" AutomationId="OpenProjectButton" Text="Open Project" Clicked="OnOpenProject" />
+                <Button x:Name="OpenDocumentButton" Text="Open Document" Clicked="OnOpenAuthoringDocument" IsVisible="False" />
                 <Button x:Name="CloseProjectButton" AutomationId="CloseProjectButton" Text="Close Project" Clicked="OnCloseProject" IsEnabled="False" />
                 <Button x:Name="SaveButton" AutomationId="SaveButton" Text="Save" Clicked="OnSaveProject" IsEnabled="False" />
                 <Button x:Name="SaveAsButton" AutomationId="SaveAsButton" Text="Save As..." Clicked="OnSaveAsProject" IsEnabled="False" />
@@ -73,14 +75,13 @@
 
         <Grid x:Name="WorkspaceGrid" Grid.Row="1" ColumnDefinitions="68,260,6,*">
             <VerticalStackLayout Grid.Column="0" Padding="4,12" Spacing="10" BackgroundColor="#E8ECF6">
-                <Border Padding="5,12" BackgroundColor="#D7E5FF" StrokeThickness="0">
-                    <Label Text="Project" HorizontalTextAlignment="Center" TextColor="#183D7A" />
-                </Border>
-                <Button Text="Templates" IsEnabled="False" />
+                <Button x:Name="CourseWorkspaceButton" Text="Course" Clicked="OnCourseWorkspace"
+                        Padding="3,12" BackgroundColor="#D7E5FF" TextColor="#183D7A" />
+                <Button x:Name="TemplateWorkspaceButton" Text="Templates" Clicked="OnTemplateWorkspace" Padding="3,12" />
                 <Button Text="Media" IsEnabled="False" />
-                <Button Text="Components" IsEnabled="False" />
+                <Button x:Name="ComponentWorkspaceButton" Text="Components" Clicked="OnComponentWorkspace" Padding="3,12" />
                 <Button Text="Reports" IsEnabled="False" />
-                <Label Text="Later phases" FontSize="10" HorizontalTextAlignment="Center" TextColor="#667085" />
+                <Label Text="Workspaces" FontSize="10" HorizontalTextAlignment="Center" TextColor="#667085" />
             </VerticalStackLayout>
 
             <Grid x:Name="LeftPanelGrid" Grid.Column="1" Padding="8" RowDefinitions="*,6,*,Auto" RowSpacing="8">
@@ -184,7 +185,7 @@
                                 <ScrollView Grid.Row="1" Orientation="Horizontal" BackgroundColor="#E8ECF6">
                                     <HorizontalStackLayout x:Name="DocumentTabs" Padding="4" Spacing="4" />
                                 </ScrollView>
-                                <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="5">
+                                <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="5">
                                     <Label Text="Find:" VerticalOptions="Center" FontSize="12" />
                                     <Entry x:Name="EditorSearchEntry" Grid.Column="1" AutomationId="EditorSearchEntry"
                                            Placeholder="Search page JSON" ReturnType="Search" IsEnabled="False"
@@ -192,9 +193,12 @@
                                            SemanticProperties.Hint="Press Enter to select the next match." />
                                     <Label x:Name="SearchResultLabel" Grid.Column="2" Text=""
                                            VerticalOptions="Center" FontSize="11" />
-                                    <Button x:Name="UndoButton" Grid.Column="3" Text="Undo" Clicked="OnUndo" IsEnabled="False" />
-                                    <Button x:Name="RedoButton" Grid.Column="4" Text="Redo" Clicked="OnRedo" IsEnabled="False" />
-                                    <Button x:Name="FindNextButton" Grid.Column="5" Text="Next" Clicked="OnFindNext" IsEnabled="False" />
+                                    <Entry x:Name="EditorReplaceEntry" Grid.Column="3" Placeholder="Replace" IsEnabled="False" />
+                                    <Button x:Name="ReplaceAllButton" Grid.Column="4" Text="Replace All"
+                                            Clicked="OnPageReplaceAll" IsEnabled="False" />
+                                    <Button x:Name="UndoButton" Grid.Column="5" Text="Undo" Clicked="OnUndo" IsEnabled="False" />
+                                    <Button x:Name="RedoButton" Grid.Column="6" Text="Redo" Clicked="OnRedo" IsEnabled="False" />
+                                    <Button x:Name="FindNextButton" Grid.Column="7" Text="Next" Clicked="OnFindNext" IsEnabled="False" />
                                 </Grid>
                                 <Grid Grid.Row="3" RowDefinitions="*,Auto,Auto" BackgroundColor="White">
                                     <Grid ColumnDefinitions="38,*">
@@ -331,6 +335,74 @@
                         <Editor x:Name="StatusEditor" Grid.Row="1" IsReadOnly="True"
                                 MinimumHeightRequest="50" AutomationId="StatusEditor" />
                     </Grid>
+                </Grid>
+
+                <Grid x:Name="AuthoringExplorer" Grid.Column="1" Padding="8" IsVisible="False">
+                    <Border Padding="0" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
+                        <Grid RowDefinitions="Auto,Auto,*" RowSpacing="4">
+                            <Label x:Name="AuthoringExplorerHeading" Text="Template Explorer" Padding="10,8"
+                                   FontAttributes="Bold" BackgroundColor="#E8ECF6" />
+                            <Button x:Name="AuthoringOpenDocumentButton" Grid.Row="1" Text="Open File..."
+                                    Clicked="OnOpenAuthoringDocument" Margin="8,4" />
+                            <ScrollView Grid.Row="2">
+                                <VerticalStackLayout x:Name="AuthoringDocumentList" Padding="8,4" Spacing="2" />
+                            </ScrollView>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <Grid x:Name="AuthoringMainContent" Grid.Column="3" Padding="10" RowDefinitions="Auto,*"
+                      RowSpacing="8" IsVisible="False">
+                    <Grid RowDefinitions="Auto,Auto" Padding="12,6" BackgroundColor="White" RowSpacing="3">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <Label x:Name="AuthoringWorkspaceTitle" Text="Template Designer" FontAttributes="Bold"
+                                   VerticalOptions="Center" />
+                            <Label x:Name="AuthoringWorkspaceStatus" Grid.Column="1" Text="No document open"
+                                   FontSize="11" TextColor="#667085" VerticalOptions="Center" />
+                        </Grid>
+                        <Label x:Name="AuthoringWorkspaceSummary" Grid.Row="1"
+                               Text="Open a text file to edit it in this workspace. Switching workspaces preserves open documents."
+                               FontSize="11" TextColor="#475467" LineBreakMode="TailTruncation" />
+                    </Grid>
+                    <Border Grid.Row="1" Padding="10" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
+                        <Grid RowDefinitions="Auto,Auto,*" RowSpacing="6">
+                            <ScrollView Orientation="Horizontal" BackgroundColor="#E8ECF6">
+                                <HorizontalStackLayout x:Name="AuthoringDocumentTabs" Padding="4" Spacing="4" />
+                            </ScrollView>
+                            <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="5">
+                                <Label Text="Find:" VerticalOptions="Center" FontSize="12" />
+                                <Entry x:Name="AuthoringSearchEntry" Grid.Column="1" Placeholder="Find"
+                                       ReturnType="Search" TextChanged="OnAuthoringSearchChanged"
+                                       Completed="OnAuthoringFindNext" />
+                                <Label Grid.Column="2" Text="Replace:" VerticalOptions="Center" FontSize="12" />
+                                <Entry x:Name="AuthoringReplaceEntry" Grid.Column="3" Placeholder="Replace" />
+                                <Button x:Name="AuthoringFindNextButton" Grid.Column="4" Text="Next"
+                                        Clicked="OnAuthoringFindNext" />
+                                <Button x:Name="AuthoringReplaceButton" Grid.Column="5" Text="Replace All"
+                                        Clicked="OnAuthoringReplaceAll" />
+                                <Button x:Name="AuthoringUndoButton" Grid.Column="6" Text="Undo" Clicked="OnUndo" />
+                                <Button x:Name="AuthoringRedoButton" Grid.Column="7" Text="Redo" Clicked="OnRedo" />
+                            </Grid>
+                            <Grid Grid.Row="2" RowDefinitions="*,Auto,Auto" BackgroundColor="White">
+                                <Grid ColumnDefinitions="42,*">
+                                    <ScrollView Grid.Column="0" BackgroundColor="#F4F6FA">
+                                        <Label x:Name="AuthoringLineNumbers" Padding="6,8,2,8" Text="1"
+                                               FontFamily="monospace" FontSize="12" TextColor="#667085"
+                                               HorizontalTextAlignment="End" VerticalOptions="Start" />
+                                    </ScrollView>
+                                    <Editor x:Name="AuthoringDocumentEditor" Grid.Column="1" IsEnabled="False"
+                                            AutoSize="Disabled" FontFamily="monospace" FontSize="12"
+                                            TextChanged="OnAuthoringDocumentTextChanged"
+                                            SemanticProperties.Description="Edit the selected template or component document." />
+                                </Grid>
+                                <Label x:Name="AuthoringDiagnosticsLabel" Grid.Row="1" Text=""
+                                       FontSize="11" TextColor="#B42318" LineBreakMode="WordWrap" />
+                                <Label x:Name="AuthoringLanguageLabel" Grid.Row="2"
+                                       Text="Plain-text editor; syntax coloring is not enabled."
+                                       FontSize="10" TextColor="#667085" />
+                            </Grid>
+                        </Grid>
+                    </Border>
                 </Grid>
             </Grid>
         </Grid>
