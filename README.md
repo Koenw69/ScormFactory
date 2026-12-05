@@ -23,20 +23,29 @@ single-page app, no hidden sections).
   In Visual Studio on Windows, select the Windows framework and **Windows Machine** as the debug target, not Mac Catalyst.
   The solution includes the app, so a full-solution build may require the relevant MAUI workloads.
 
-## Template folder configuration (fixed, not chosen by the user)
+## Template Library location
 
-The template folder is set centrally in
-**`src/ScormFactory.App/Resources/Raw/templatesettings.json`**, with separate entries per platform:
+Choose the Template Library folder at runtime from **Tools > Application Settings**. The app displays
+the current location, validates a selected library before switching, and can reload the active library
+without restarting. The selected location is stored in the app's local application settings, separately
+from project JSON. A selection must contain a readable versioned library either at its root or in a
+`TemplateLibrary/` child; invalid selections leave the current location unchanged. If legacy HTML templates
+are present in the selected folder or its parent, they are used there. Otherwise, existing schema `1.0`
+projects continue to use the packaged legacy-template location.
+
+Existing installations without a saved application setting continue to use the packaged
+**`src/ScormFactory.App/Resources/Raw/templatesettings.json`** default (separate Windows and macOS entries):
 
 ```json
 { "windows": "C:\\ScormFactory\\Templates", "macOS": "/Users/Shared/ScormFactory/Templates" }
 ```
 
 Examples: `Samples/templatesettings.windows.example.json`, `Samples/templatesettings.macos.example.json`.
-The shipped Windows setting points to `C:\ScormFactory\Templates`; macOS is empty and reports
-"not configured" until a path is set. Rebuild after editing.
+The packaged value remains a deployment fallback; changing the active location no longer requires editing
+the file or rebuilding the app.
 
-**Install the samples** into that folder:
+**Install the legacy templates** into the packaged fallback folder (or into the selected library folder or
+its parent to make them active there):
 
 ```
 <template-folder>/text-page.html          <- Samples/Templates/text-page.html
@@ -53,9 +62,8 @@ ignoring case. Subdirectories and non-JavaScript extra assets are not copied.
 
 ### Versioned library and INF-01 (Phase 2)
 
-Copy the entire **`Samples/TemplateLibrary` folder** into the configured template folder, alongside
-the legacy sample files above. For example, if the configured folder is `C:\ScormFactory\Templates`,
-the result is:
+Copy the entire **`Samples/TemplateLibrary` folder** into the selected library folder, or into a
+`TemplateLibrary/` subfolder of a parent that also contains legacy templates. For example:
 
 ```
 C:\ScormFactory\Templates\TemplateLibrary\library.json
@@ -66,8 +74,8 @@ C:\ScormFactory\Templates\TemplateLibrary\themes\
 C:\ScormFactory\Templates\TemplateLibrary\runtimes\
 ```
 
-Existing installations with `library.json` and these directories directly in the configured folder
-continue to work. If both layouts exist, `TemplateLibrary` takes precedence; its configuration and
+Existing installations with `library.json` and these directories directly in the selected folder
+continue to work. If both layouts exist, the nested `TemplateLibrary/` takes precedence; its configuration and
 packages are not combined with the old files. Back up any customized library before replacing it.
 Open the installed `development tests/Text Only.json` to preview or export INF-01. The project selects INF-01
 version `1.0.0` explicitly; `library.json` selects the layout, theme and runtime. Generated files run
@@ -118,11 +126,10 @@ question replaces its previous score, and unanswered questions count as incorrec
 Run the interaction checks with `node --test tests/accordion.test.mjs tests/scorm12-runtime.test.mjs`.
 
 **macOS (sandbox):** a stored path does not grant access. `Platforms/MacCatalyst/Entitlements.plist` enables
-the app sandbox, `files.user-selected.read-write` and `files.bookmarks.app-scope`. The chosen output folder is
-persisted as a *security-scoped bookmark* and re-resolved on start-up. The fixed template folder is granted
-through a read-only absolute-path exception in the same plist; **change that path together with the `macOS`
-setting**. If access is missing the app reports it instead of failing silently.
-(That exception is acceptable for direct distribution; the Mac App Store may reject it.)
+the app sandbox, `files.user-selected.read-write` and `files.bookmarks.app-scope`. A folder selected in
+Application Settings is persisted as a *security-scoped bookmark* and re-resolved on start-up. The packaged
+absolute-path exception remains available for the fallback location. If selected-folder access is missing or
+stale, the app reports it and the folder can be selected again.
 
 ## Project files and recent projects
 
@@ -135,8 +142,9 @@ JSON projects and media: copy its contents into
 `C:\ScormFactory\Projects\development tests` to restore them.
 The examples use the production template library, not a separate test library.
 These folders do not include the application executable; build or install an
-application version containing this workflow. Its packaged template setting
-must point to `C:\ScormFactory\Templates`.
+application version containing this workflow. The packaged legacy-template
+fallback points to `C:\ScormFactory\Templates`; select the versioned library
+from **Tools > Application Settings** if it is installed elsewhere.
 
 **Back up existing projects, media, customized templates, and output before
 replacing folders.** Application settings and bookmarks live in the app data

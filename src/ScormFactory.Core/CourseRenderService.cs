@@ -29,15 +29,10 @@ public sealed class CourseRenderService
 
     public async Task<CourseRenderResult> RenderAsync(
         string courseJson, string? templateFolder, CancellationToken cancellationToken = default,
-        string? projectFolder = null)
+        string? projectFolder = null, string? templateLibraryFolder = null)
     {
         var warnings = new List<string>();
         var errors = new List<string>();
-        if (string.IsNullOrWhiteSpace(templateFolder))
-            return Fail("The template folder is not configured. See the README section 'Template folder configuration'.");
-        if (!Directory.Exists(templateFolder))
-            return Fail($"The configured template folder does not exist or is not accessible: {templateFolder}");
-
         CourseDefinition course;
         try
         {
@@ -66,14 +61,30 @@ public sealed class CourseRenderService
         var templates = new Dictionary<string, string>(StringComparer.Ordinal);
         var assets = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         VersionedTemplateRenderer? versioned = null;
+        var legacyPages = course.Pages.Any(page => page.TemplateVersion is null);
+        var versionedPages = course.Pages.Any(page => page.TemplateVersion is not null);
+        var libraryFolder = templateLibraryFolder ?? templateFolder;
         try
         {
-            if (course.Pages.Any(page => page.TemplateVersion is not null))
-                versioned = await VersionedTemplateRenderer.LoadAsync(templateFolder, cancellationToken).ConfigureAwait(false);
+            if (legacyPages)
+            {
+                if (string.IsNullOrWhiteSpace(templateFolder))
+                    return Fail("The legacy template folder is not configured. See the README section 'Template folder configuration'.");
+                if (!Directory.Exists(templateFolder))
+                    return Fail($"The configured legacy template folder does not exist or is not accessible: {templateFolder}");
+            }
+            if (versionedPages)
+            {
+                if (string.IsNullOrWhiteSpace(libraryFolder))
+                    return Fail("The Template Library folder is not configured. Choose one in Tools > Application Settings.");
+                if (!Directory.Exists(libraryFolder))
+                    return Fail($"The configured Template Library folder does not exist or is not accessible: {libraryFolder}");
+                versioned = await VersionedTemplateRenderer.LoadAsync(libraryFolder, cancellationToken).ConfigureAwait(false);
+            }
             foreach (var id in course.Pages.Where(page => page.TemplateVersion is null)
                          .Select(page => page.TemplateId).Distinct(StringComparer.Ordinal))
             {
-                var path = Path.Combine(templateFolder, id + ".html");
+                var path = Path.Combine(templateFolder!, id + ".html");
                 if (!File.Exists(path))
                     errors.Add($"Template '{id}' was not found. Expected file: {path}");
                 else
@@ -83,15 +94,15 @@ public sealed class CourseRenderService
             foreach (var asset in course.Pages.Any(page => page.TemplateVersion is null)
                          ? CourseGenerator.SharedAssets : Array.Empty<string>())
             {
-                var path = Path.Combine(templateFolder, CourseGenerator.AssetsFolderName, asset);
+                var path = Path.Combine(templateFolder!, CourseGenerator.AssetsFolderName, asset);
                 if (!File.Exists(path))
                     errors.Add($"Shared asset '{asset}' was not found. Expected file: {path}");
                 else
                     assets[asset] = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
             }
 
-            var assetsFolder = Path.Combine(templateFolder, CourseGenerator.AssetsFolderName);
-            if (course.Pages.Any(page => page.TemplateVersion is null) && Directory.Exists(assetsFolder))
+            var assetsFolder = legacyPages ? Path.Combine(templateFolder!, CourseGenerator.AssetsFolderName) : null;
+            if (assetsFolder is not null && Directory.Exists(assetsFolder))
             {
                 var assetNames = new HashSet<string>(assets.Keys, StringComparer.OrdinalIgnoreCase);
                 foreach (var path in Directory.EnumerateFiles(assetsFolder).OrderBy(path => path, StringComparer.Ordinal))

@@ -5,6 +5,7 @@ public interface IFolderAccess
     /// <summary>Shows the folder picker and returns the path (null if cancelled).</summary>
     Task<string?> PickOutputRootAsync();
     Task<string?> PickProjectsRootAsync(string initialPath);
+    Task<string?> PickTemplateRootAsync();
 }
 
 public interface IFileOpener

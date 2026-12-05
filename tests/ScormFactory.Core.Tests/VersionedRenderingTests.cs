@@ -136,6 +136,44 @@ public sealed class VersionedRenderingTests : IDisposable
             Assert.Contains(preview.Assets.Keys, name => name.StartsWith("media-", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task SelectedLibraryRootDoesNotBreakLegacyTemplateProjects()
+    {
+        var legacyFolder = Path.Combine(_root, "legacy-templates");
+        var legacySamples = Path.Combine(AppContext.BaseDirectory, "Samples", "Templates");
+        foreach (var file in Directory.EnumerateFiles(legacySamples, "*", SearchOption.AllDirectories))
+        {
+            var destination = Path.Combine(legacyFolder, Path.GetRelativePath(legacySamples, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(file, destination);
+        }
+
+        var samples = Path.Combine(AppContext.BaseDirectory, "Samples");
+        var versionedJson = await File.ReadAllTextAsync(Path.Combine(samples, "sample-inf01-course.json"));
+        var legacyJson = await File.ReadAllTextAsync(Path.Combine(samples, "sample-course.json"));
+        var renderer = new CourseRenderService();
+
+        var versionedPreview = await renderer.RenderAsync(
+            versionedJson, legacyFolder, templateLibraryFolder: _library);
+        var versionedExport = await new CourseGenerator().GenerateAsync(
+            versionedJson, legacyFolder, _output, templateLibraryFolder: _library);
+        var legacyPreview = await renderer.RenderAsync(
+            legacyJson, legacyFolder, templateLibraryFolder: _library);
+
+        Assert.True(versionedPreview.Success, string.Join("; ", versionedPreview.Errors));
+        Assert.True(versionedExport.Success, string.Join("; ", versionedExport.Errors));
+        Assert.Equal(versionedPreview.Pages[0].Html, await File.ReadAllTextAsync(versionedExport.IndexPath!));
+        Assert.True(legacyPreview.Success, string.Join("; ", legacyPreview.Errors));
+
+        var unsafeOutput = Path.Combine(_library, "generated");
+        Directory.CreateDirectory(unsafeOutput);
+        var unsafeExport = await new CourseGenerator().GenerateAsync(
+            versionedJson, legacyFolder, unsafeOutput, templateLibraryFolder: _library);
+        Assert.False(unsafeExport.Success);
+        Assert.Contains("must not be the template folder", unsafeExport.Errors[0]);
+        Assert.Empty(Directory.GetFileSystemEntries(unsafeOutput));
+    }
+
     [Theory]
     [InlineData("examples/standard.json")]
     [InlineData("examples/minimal.json")]

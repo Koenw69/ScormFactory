@@ -7,8 +7,10 @@ JavaScript/CSS run in the learner's browser and are not a sandbox.
 
 ## Library structure
 
-Copy the whole `Samples/TemplateLibrary` folder into the configured template folder. The Factory prefers
-`<configured-folder>/TemplateLibrary` over a library stored directly at the configured root.
+Select the Template Library folder through **Tools > Application Settings**. Copy the whole
+`Samples/TemplateLibrary` folder into the selected folder, or select its parent when it is stored as
+`<parent>/TemplateLibrary`. The Factory prefers the nested `TemplateLibrary` when both layouts exist.
+The selected location is stored in application settings and can be reloaded without restarting.
 
 ```text
 TemplateLibrary/

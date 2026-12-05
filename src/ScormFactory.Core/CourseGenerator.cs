@@ -25,14 +25,15 @@ public sealed class CourseGenerator
 
     public async Task<GenerationResult> GenerateAsync(
         string courseJson, string? templateFolder, string? outputRoot, CancellationToken cancellationToken = default,
-        string? projectFolder = null)
+        string? projectFolder = null, string? templateLibraryFolder = null)
     {
         if (!await _gate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
             return Fail("A generation is already in progress.");
 
         try
         {
-            return await GenerateCoreAsync(courseJson, templateFolder, outputRoot, cancellationToken, projectFolder).ConfigureAwait(false);
+            return await GenerateCoreAsync(courseJson, templateFolder, outputRoot, cancellationToken,
+                projectFolder, templateLibraryFolder).ConfigureAwait(false);
         }
         finally
         {
@@ -41,20 +42,22 @@ public sealed class CourseGenerator
     }
 
     private async Task<GenerationResult> GenerateCoreAsync(
-        string courseJson, string? templateFolder, string? outputRoot, CancellationToken ct, string? projectFolder)
+        string courseJson, string? templateFolder, string? outputRoot, CancellationToken ct,
+        string? projectFolder, string? templateLibraryFolder)
     {
-        if (string.IsNullOrWhiteSpace(templateFolder))
-            return Fail("The template folder is not configured. See the README section 'Template folder configuration'.");
-        if (!Directory.Exists(templateFolder))
-            return Fail($"The configured template folder does not exist or is not accessible: {templateFolder}");
         if (string.IsNullOrWhiteSpace(outputRoot))
             return Fail("No output folder selected. Choose an output folder first.");
         if (!Directory.Exists(outputRoot))
             return Fail($"The output folder does not exist or is not accessible: {outputRoot}");
-        if (PathSafety.IsSameOrInside(outputRoot, templateFolder))
-            return Fail("The output folder must not be the template folder or inside it.");
+        foreach (var sourceFolder in new[] { templateFolder, templateLibraryFolder }
+                     .Where(path => !string.IsNullOrWhiteSpace(path)))
+        {
+            if (PathSafety.IsSameOrInside(outputRoot, sourceFolder!))
+                return Fail("The output folder must not be the template folder or inside it.");
+        }
 
-        var renderedCourse = await _renderer.RenderAsync(courseJson, templateFolder, ct, projectFolder).ConfigureAwait(false);
+        var renderedCourse = await _renderer.RenderAsync(
+            courseJson, templateFolder, ct, projectFolder, templateLibraryFolder).ConfigureAwait(false);
         if (!renderedCourse.Success)
             return new GenerationResult(false, null, null, renderedCourse.Warnings, renderedCourse.Errors);
         var course = renderedCourse.Course!;

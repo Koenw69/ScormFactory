@@ -455,9 +455,11 @@ template-engine issues found by these checks.
 11. **Rendering/output validation scope:** Static HTML/resource checks cannot prove arbitrary JavaScript
     correctness. Establish which checks are mandatory in CI and which require browser or manual LMS
     acceptance.
-12. **Library root configuration:** The current root comes from packaged per-platform settings and may
-    require rebuilding to change the path. Template edits do not require rebuilding, but confirm whether
-    runtime root selection is required for the initial delivery.
+12. **Library root configuration (resolved for foundation hardening):** The active versioned library
+    root is selected through Tools > Application Settings, persisted in local application settings, and
+    can be reloaded without restarting. Packaged per-platform settings remain the fallback for existing
+    installations. Legacy HTML templates continue to resolve from the selected folder or its parent when
+    present, or from the packaged legacy-template location otherwise.
 13. **Platform acceptance:** Current repository documentation says Windows and Mac Catalyst desktop
     builds/smoke tests and real LMS package acceptance are outstanding. Plan schedule and test
     environments accordingly.

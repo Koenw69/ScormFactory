@@ -14,9 +14,11 @@ public sealed class ProjectValidator
         _renderer = renderer ?? new CourseRenderService();
 
     public async Task<ProjectValidationReport> ValidateAsync(
-        OpenProject project, string? templateFolder, CancellationToken cancellationToken = default)
+        OpenProject project, string? templateFolder, CancellationToken cancellationToken = default,
+        string? templateLibraryFolder = null)
     {
-        var rendered = await _renderer.RenderAsync(project.Json, templateFolder, cancellationToken, project.Folder);
+        var rendered = await _renderer.RenderAsync(
+            project.Json, templateFolder, cancellationToken, project.Folder, templateLibraryFolder);
         var errors = rendered.Errors.ToList();
         var warnings = rendered.Warnings.ToList();
         var pageStatuses = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -29,8 +31,9 @@ public sealed class ProjectValidator
         {
             try
             {
-                if (!string.IsNullOrWhiteSpace(templateFolder) && Directory.Exists(templateFolder) &&
-                    PathSafety.IsSameOrInside(project.OutputFolder, templateFolder))
+                if (new[] { templateFolder, templateLibraryFolder }.Any(folder =>
+                        !string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder) &&
+                        PathSafety.IsSameOrInside(project.OutputFolder, folder)))
                 {
                     errors.Add("The output folder must not be the template folder or inside it.");
                 }

@@ -64,9 +64,10 @@ Example page within a `"1.1"` project:
 
 ### Package identity and metadata
 
-- Library root is the existing configured external template folder. It may contain both legacy
-  top-level templates and the versioned library directories described in the implementation plan.
-  Runtime selection of a different root is out of scope for this phase.
+- The versioned library root is selected at runtime through Application Settings. It may be the
+  library directory itself or a parent containing `TemplateLibrary/`. Legacy top-level HTML templates
+  in the selected folder or its parent are used there; otherwise the packaged legacy-template folder
+  remains available for projects without a pinned template version.
 - Package kinds are `template`, `component`, `layout`, `theme`, and `runtime`. Package identity is
   `(kind, id, version)`. IDs use ASCII letters, digits, hyphens and underscores; comparisons and
   collision detection are case-insensitive across all supported platforms. Preserve original spelling

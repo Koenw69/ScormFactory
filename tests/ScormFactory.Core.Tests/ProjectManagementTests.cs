@@ -327,6 +327,7 @@ public sealed class ProjectManagementTests : IDisposable
         var settings = new ApplicationSettings
         {
             Bookmarks = new Dictionary<string, string> { ["template"] = "bookmark" },
+            TemplateLibraryFolder = Path.Combine(_root, "TemplateLibrary"),
             Workspace = new WorkspacePreferences
             {
                 LayoutMode = "Preview",
@@ -347,6 +348,7 @@ public sealed class ProjectManagementTests : IDisposable
         Assert.Equal("Saved project", recent.Name);
         Assert.Equal(projectPath, recent.FilePath);
         Assert.Equal("bookmark", reloaded.Bookmarks["template"]);
+        Assert.Equal(Path.Combine(_root, "TemplateLibrary"), reloaded.TemplateLibraryFolder);
         Assert.Equal("Preview", reloaded.Workspace.LayoutMode);
         Assert.Equal(320, reloaded.Workspace.SidebarWidth);
         Assert.Equal(360, reloaded.Workspace.ExplorerHeight);
@@ -366,6 +368,17 @@ public sealed class ProjectManagementTests : IDisposable
         Assert.Equal(260, settings.Workspace.SidebarWidth);
         Assert.Equal(280, settings.Workspace.ExplorerHeight);
         Assert.Null(settings.Workspace.EditorColumnWidth);
+        Assert.Null(settings.TemplateLibraryFolder);
+    }
+
+    [Fact]
+    public async Task BlankTemplateLibraryFolderIsRejectedInApplicationSettings()
+    {
+        var settingsPath = Path.Combine(_root, "invalid-template-folder-settings.json");
+        await File.WriteAllTextAsync(settingsPath,
+            """{"RecentProjects":[],"Bookmarks":{},"TemplateLibraryFolder":"  "}""");
+
+        await Assert.ThrowsAsync<JsonException>(() => new ApplicationSettingsStore(settingsPath).LoadAsync());
     }
 
     [Fact]

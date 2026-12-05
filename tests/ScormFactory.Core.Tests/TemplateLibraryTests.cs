@@ -168,6 +168,111 @@ public sealed class TemplateLibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task UnavailableLibraryFolderIsReportedAndAnotherLibraryCanBeLoadedAndReloaded()
+    {
+        var unavailable = Path.Combine(_root, "unavailable");
+        using (var missing = new TemplateLibrary(unavailable))
+        {
+            var snapshot = await missing.GetSnapshotAsync();
+            Assert.False(snapshot.ScanSucceeded);
+            Assert.Contains(snapshot.Errors, error => error.Contains("unavailable", StringComparison.OrdinalIgnoreCase));
+        }
+
+        AddPackage("template", "local");
+        using var local = new TemplateLibrary(_root);
+        var localSnapshot = await local.GetSnapshotAsync();
+        Assert.Contains(localSnapshot.Packages, package => package.Identity.Id == "local");
+
+        var sampleRoot = Path.Combine(AppContext.BaseDirectory, "Samples", "TemplateLibrary");
+        using var selected = new TemplateLibrary(sampleRoot);
+        var selectedSnapshot = await selected.GetSnapshotAsync();
+        Assert.True(selectedSnapshot.ScanSucceeded, string.Join("; ", selectedSnapshot.Errors));
+        Assert.Equal(5, selectedSnapshot.Packages.Count(package => package.Identity.Kind == "template"));
+        Assert.NotEqual(localSnapshot.Fingerprint, selectedSnapshot.Fingerprint);
+
+        var reloaded = await selected.ReloadAsync();
+        Assert.True(reloaded.ScanSucceeded, string.Join("; ", reloaded.Errors));
+        Assert.Equal(selectedSnapshot.Fingerprint, reloaded.Fingerprint);
+    }
+
+    [Fact]
+    public async Task LibrarySwitchIsTransactionalAcrossInvalidSelectionAndPersistenceFailure()
+    {
+        AddPackage("template", "local");
+        using var session = new TemplateLibrarySession();
+        await session.LoadAsync(_root);
+        var originalLibrary = session.Library;
+
+        var sampleRoot = Path.Combine(AppContext.BaseDirectory, "Samples", "TemplateLibrary");
+        var settings = new ApplicationSettings();
+        var settingsStore = new ApplicationSettingsStore(Path.Combine(_root, "app", "settings.json"));
+        await session.SwitchAsync(sampleRoot, settings, () => settingsStore.SaveAsync(settings));
+
+        Assert.Equal(Path.GetFullPath(sampleRoot), session.Root);
+        Assert.Equal(Path.GetFullPath(sampleRoot), settings.TemplateLibraryFolder);
+        Assert.NotSame(originalLibrary, session.Library);
+        Assert.Equal(Path.GetFullPath(sampleRoot), (await settingsStore.LoadAsync()).TemplateLibraryFolder);
+        Assert.True((await session.ReloadAsync()).ScanSucceeded);
+
+        var activeLibrary = session.Library;
+        var invalidRoot = Path.Combine(_root, "unavailable");
+        var saveCalls = 0;
+        await Assert.ThrowsAsync<InvalidDataException>(() => session.SwitchAsync(
+            invalidRoot,
+            settings,
+            () =>
+            {
+                saveCalls++;
+                return settingsStore.SaveAsync(settings);
+            }));
+
+        Assert.Equal(0, saveCalls);
+        Assert.Same(activeLibrary, session.Library);
+        Assert.Equal(Path.GetFullPath(sampleRoot), session.Root);
+        Assert.Equal(Path.GetFullPath(sampleRoot), settings.TemplateLibraryFolder);
+        Assert.Equal(Path.GetFullPath(sampleRoot), (await settingsStore.LoadAsync()).TemplateLibraryFolder);
+
+        var blocker = Path.Combine(_root, "not-a-directory");
+        File.WriteAllText(blocker, "block");
+        var failingStore = new ApplicationSettingsStore(Path.Combine(blocker, "settings.json"));
+        await Assert.ThrowsAsync<IOException>(() => session.SwitchAsync(
+            _root,
+            settings,
+            () => failingStore.SaveAsync(settings)));
+
+        Assert.Same(activeLibrary, session.Library);
+        Assert.Equal(Path.GetFullPath(sampleRoot), session.Root);
+        Assert.Equal(Path.GetFullPath(sampleRoot), settings.TemplateLibraryFolder);
+        Assert.Equal(Path.GetFullPath(sampleRoot), (await settingsStore.LoadAsync()).TemplateLibraryFolder);
+    }
+
+    [Fact]
+    public async Task ReloadCanLoadConfiguredLibraryThatWasUnavailableAtStartup()
+    {
+        var retryRoot = Path.Combine(_root, "becomes-available");
+        using var session = new TemplateLibrarySession();
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => session.LoadValidatedAsync(retryRoot));
+        Assert.Null(session.Library);
+        Assert.Null(session.Root);
+
+        Directory.CreateDirectory(retryRoot);
+        File.WriteAllText(Path.Combine(retryRoot, "library.json"), """
+            {"formatVersion":"1.0","layout":{"id":"basic","version":"1.0.0"},
+             "theme":{"id":"default","version":"1.0.0"},"runtime":{"id":"scorm12","version":"1.0.0"}}
+            """);
+        AddPackageAt(retryRoot, "layout", "basic");
+        AddPackageAt(retryRoot, "theme", "default");
+        AddPackageAt(retryRoot, "runtime", "scorm12");
+        AddPackageAt(retryRoot, "template", "recovered");
+
+        var snapshot = await session.LoadValidatedAsync(retryRoot);
+        Assert.True(snapshot.ScanSucceeded, string.Join("; ", snapshot.Errors));
+        Assert.Equal(Path.GetFullPath(retryRoot), session.Root);
+        Assert.Contains(snapshot.Packages, package => package.Identity.Id == "recovered");
+    }
+
+    [Fact]
     public async Task PathsAndDuplicateKeysAreRejected()
     {
         var directory = AddPackage("template", "unsafe");
@@ -252,9 +357,13 @@ public sealed class TemplateLibraryTests : IDisposable
 
     private static object Dependency(string id) => new { kind = "component", id, version = "1.0.0" };
 
-    private string AddPackage(string kind, string id, string version = "1.0.0", object[]? dependencies = null)
+    private string AddPackage(string kind, string id, string version = "1.0.0", object[]? dependencies = null) =>
+        AddPackageAt(_root, kind, id, version, dependencies);
+
+    private static string AddPackageAt(
+        string root, string kind, string id, string version = "1.0.0", object[]? dependencies = null)
     {
-        var directory = Path.Combine(_root, kind + "s", id, version);
+        var directory = Path.Combine(root, kind + "s", id, version);
         Directory.CreateDirectory(directory);
         object files = kind switch
         {
