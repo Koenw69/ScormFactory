@@ -15,10 +15,12 @@ public partial class MainPage : ContentPage
     private readonly ProjectStore _projects;
     private readonly ProjectAccess _projectAccess;
     private readonly CourseRenderService _courseRenderer = new();
+    private readonly TemplateAuthoringPreviewService _templatePreviewService = new();
     private readonly ProjectValidator _projectValidator = new();
     private readonly TemplateCatalog _templateCatalog = new();
     private readonly SemaphoreSlim _previewWriteGate = new(1, 1);
     private readonly List<string> _retiredPreviewDirectories = new();
+    private readonly List<string> _retiredTemplatePreviewDirectories = new();
     private readonly WorkspaceState _workspace = new();
     private readonly IdeWorkspaceState _ideWorkspace = new();
     private readonly DraftDocumentStore _draftDocuments = new();
@@ -28,6 +30,8 @@ public partial class MainPage : ContentPage
     private readonly TemplateLibrarySession _templateLibrarySession = new();
     private readonly Dictionary<string, Editor> _pageContentEditors = new(StringComparer.Ordinal);
     private CancellationTokenSource? _previewRefreshCancellation;
+    private CancellationTokenSource? _templatePreviewRefreshCancellation;
+    private long _templatePreviewRevision;
     private string? _templateFolder;
     private string? _packagedLegacyTemplateFolder;
     private string? _templateLibraryFolder;
@@ -36,12 +40,16 @@ public partial class MainPage : ContentPage
     private string? _previewRoot;
     private string? _previewDirectory;
     private string? _previewPagePath;
+    private string? _templatePreviewDirectory;
+    private string? _templatePreviewPagePath;
     private string? _previewRenderedPageId;
     private Dictionary<string, string> _previewPageIdsByPath = new(StringComparer.Ordinal);
+    private Dictionary<string, string> _templatePreviewPageIdsByPath = new(StringComparer.Ordinal);
     private double _sidebarWidth = 260;
     private double _leftPaneHeight = 280;
     private double _workspaceColumnWidth;
     private string _workspaceMode = "Split";
+    private string _templateWorkspaceMode = "Split";
     private string _validationStatus = "Not checked";
     private bool _projectExpanded = true;
     private bool _courseExpanded = true;
@@ -56,6 +64,7 @@ public partial class MainPage : ContentPage
     private string? _templateExplorerError;
     private TemplateLibrary? _templateLibrary => _templateLibrarySession.Library;
     private string AuthoringDraftRoot => Path.Combine(FileSystem.AppDataDirectory, "authoring-drafts");
+    private string TemplatePackageDraftRoot => Path.Combine(FileSystem.AppDataDirectory, "template-package-drafts");
 
     private IEnumerable<string> ProtectedAuthoringRoots =>
         new[] { _templateLibraryFolder, _templateFolder, _workspace.CurrentProject?.Folder }
@@ -78,6 +87,11 @@ public partial class MainPage : ContentPage
         {
             if (ViewportPicker.SelectedItem?.ToString() == "Desktop")
                 OnViewportChanged(this, EventArgs.Empty);
+        };
+        TemplatePreviewPane.SizeChanged += (_, _) =>
+        {
+            if (TemplatePreviewViewportPicker.SelectedItem?.ToString() == "Desktop")
+                OnTemplatePreviewViewportChanged(this, EventArgs.Empty);
         };
         SetWorkspaceMode("Split");
         RefreshNavigation(resetSearch: true);
@@ -143,6 +157,7 @@ public partial class MainPage : ContentPage
                         SetStatus(string.Join(Environment.NewLine, snapshot.Errors), isError: true);
                 }
             }
+
         }
         catch (Exception ex)
         {
@@ -183,6 +198,8 @@ public partial class MainPage : ContentPage
         SetIdeWorkspace(IdeWorkspace.Template);
         await RefreshTemplateExplorerAsync();
         await CheckActiveAuthoringDocumentAsync();
+        UpdateTemplatePreviewDataOptions();
+        QueueTemplatePreviewRefresh();
     }
 
     private async void OnComponentWorkspace(object? sender, EventArgs e)
@@ -194,6 +211,8 @@ public partial class MainPage : ContentPage
     private void SetIdeWorkspace(IdeWorkspace workspace)
     {
         if (_ideWorkspace.ActiveWorkspace == workspace) return;
+        if (workspace != IdeWorkspace.Template)
+            CancelQueuedTemplatePreviewRefresh();
         _ideWorkspace.SwitchTo(workspace);
         UpdateWorkspacePresentation();
         if (workspace == IdeWorkspace.Course)
@@ -201,10 +220,13 @@ public partial class MainPage : ContentPage
             RefreshNavigation();
             RefreshProjectHeader();
             RefreshCurrentInspectorView();
+            QueuePreviewRefresh();
         }
         else
         {
             RenderAuthoringWorkspace();
+            if (workspace == IdeWorkspace.Template)
+                UpdateTemplatePreviewDataOptions();
         }
         UpdateCommandState();
     }
@@ -224,7 +246,23 @@ public partial class MainPage : ContentPage
             SaveAsButton.IsVisible = !OpenDocumentButton.IsVisible;
         PreviewButton.IsVisible = ValidateButton.IsVisible = ExportButton.IsVisible =
             PackageButton.IsVisible = ReportsButton.IsVisible = isCourse;
+        var isTemplate = _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template;
         JsonOnlyButton.IsVisible = SplitViewButton.IsVisible = PreviewOnlyButton.IsVisible = isCourse;
+        AuthoringJsonOnlyButton.IsVisible = AuthoringSplitViewButton.IsVisible =
+            AuthoringPreviewOnlyButton.IsVisible = isTemplate;
+        TemplatePreviewDataPicker.IsVisible = TemplatePreviewAutoRefreshSwitch.IsVisible = isTemplate;
+        TemplatePreviewCoursePagePicker.IsVisible = isTemplate &&
+            TemplatePreviewDataPicker.SelectedItem?.ToString() == "Course page";
+        if (isTemplate)
+            SetTemplateWorkspaceMode(_templateWorkspaceMode);
+        else
+        {
+            TemplatePreviewPane.IsVisible = false;
+            AuthoringEditorPane.IsVisible = true;
+            AuthoringEditorPreviewGrid.ColumnDefinitions[0].Width = GridLength.Star;
+            AuthoringEditorPreviewGrid.ColumnDefinitions[1].Width = new GridLength(0);
+            AuthoringEditorPreviewGrid.ColumnDefinitions[2].Width = new GridLength(0);
+        }
         UpdateCommandState();
     }
 
@@ -276,7 +314,7 @@ public partial class MainPage : ContentPage
         {
             var draft = await _templatePackageDrafts.CreateAsync(id, name, description, GetKnownTemplateIdentities());
             await RefreshTemplateExplorerAsync();
-            SelectTemplateEntry(draft.Identity);
+            SelectTemplateEntry(draft.Identity, isDraft: true);
             SetStatus($"Created disabled template draft {draft.Identity}. It requires validation before activation.");
         }
         catch (Exception ex)
@@ -303,12 +341,100 @@ public partial class MainPage : ContentPage
             var draft = await _templatePackageDrafts.DuplicateAsync(selected.Directory, selected.Identity,
                 id, "1.0.0", GetKnownTemplateIdentities());
             await RefreshTemplateExplorerAsync();
-            SelectTemplateEntry(draft.Identity);
+            SelectTemplateEntry(draft.Identity, isDraft: true);
             SetStatus($"Created disabled template draft {draft.Identity}.");
         }
         catch (Exception ex)
         {
             SetStatus($"Could not duplicate template: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async void OnEditTemplatePackage(object? sender, EventArgs e)
+    {
+        var selected = _selectedTemplateEntry;
+        if (selected is null || !selected.IsValid || _workspace.IsBusy) return;
+
+        SetBusy(true);
+        try
+        {
+            var draft = selected.IsDraft
+                ? _templatePackageDrafts.GetDrafts().FirstOrDefault(item =>
+                    string.Equals(item.Identity.ToString(), selected.Identity.ToString(),
+                        StringComparison.OrdinalIgnoreCase))
+                : await _templatePackageDrafts.CreateWorkingCopyAsync(selected.Directory, selected.Identity);
+            if (draft is null)
+                throw new IOException($"Working copy for '{selected.Identity}' is unavailable.");
+
+            await OpenTemplateDraftDocumentsAsync(draft);
+            await RefreshTemplateExplorerAsync();
+            SelectTemplateEntry(draft.Identity, isDraft: true);
+            SetStatus($"Opened {draft.Files.Length} package document(s) in the isolated working copy {draft.Identity}.");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not open template files: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task OpenTemplateDraftDocumentsAsync(TemplatePackageDraft draft)
+    {
+        var documents = _ideWorkspace.TemplateDocuments;
+        foreach (var relativePath in draft.Files)
+        {
+            var fullPath = Path.GetFullPath(Path.Combine(
+                draft.Directory, relativePath.Replace('/', Path.DirectorySeparatorChar)));
+            var relative = Path.GetRelativePath(Path.GetFullPath(draft.Directory), fullPath);
+            if (relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+                Path.IsPathRooted(relative))
+                throw new IOException($"Declared package file escapes its working copy: '{relativePath}'.");
+            ValidateAuthoringDocumentPath(fullPath);
+            var existing = documents.Documents.FirstOrDefault(document =>
+                string.Equals(Path.GetFullPath(document.Id), fullPath,
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+            if (existing is not null)
+            {
+                documents.Select(existing.Id);
+                continue;
+            }
+            var document = await new FileTextDocumentStore().OpenAsync(fullPath);
+            document.SetDiagnostics(TextDocumentValidation.Validate(document));
+            documents.Open(document);
+        }
+        RenderAuthoringWorkspace();
+    }
+
+    private async void OnValidateTemplatePackage(object? sender, EventArgs e)
+    {
+        var selected = _selectedTemplateEntry;
+        if (selected is null || !selected.IsValid || _templateLibrary is null || _workspace.IsBusy) return;
+
+        SetBusy(true);
+        try
+        {
+            var snapshot = await _templateLibrary.GetSnapshotAsync();
+            var workingContents = GetTemplateWorkingContents(selected);
+            var diagnostics = await Task.Run(() => _templatePreviewService.ValidateFixtures(
+                snapshot, selected.Directory, selected.Identity, workingContents));
+            TemplatePreviewDiagnosticsLabel.Text = diagnostics.IsEmpty
+                ? "All standard, minimal, extensive, and invalid fixtures behave as expected."
+                : string.Join(Environment.NewLine, diagnostics);
+            SetStatus(diagnostics.IsEmpty
+                ? $"Template fixtures passed for {selected.Identity}."
+                : $"Template validation failed for {selected.Identity}.", isError: !diagnostics.IsEmpty);
+        }
+        catch (Exception ex)
+        {
+            TemplatePreviewDiagnosticsLabel.Text = ex.Message;
+            SetStatus($"Could not validate template {selected.Identity}: {ex.Message}", isError: true);
         }
         finally
         {
@@ -330,7 +456,7 @@ public partial class MainPage : ContentPage
             var draft = await _templatePackageDrafts.CreateVersionAsync(selected.Directory, selected.Identity,
                 version, GetKnownTemplateIdentities());
             await RefreshTemplateExplorerAsync();
-            SelectTemplateEntry(draft.Identity);
+            SelectTemplateEntry(draft.Identity, isDraft: true);
             SetStatus($"Created disabled template draft {draft.Identity}.");
         }
         catch (Exception ex)
@@ -362,7 +488,7 @@ public partial class MainPage : ContentPage
             await _projectAccess.RememberAccessAsync(file.FullPath);
             var draft = await _templatePackageDrafts.ImportAsync(file.FullPath, GetKnownTemplateIdentities());
             await RefreshTemplateExplorerAsync();
-            SelectTemplateEntry(draft.Identity);
+            SelectTemplateEntry(draft.Identity, isDraft: true);
             SetStatus($"Imported {draft.Identity} as a disabled draft. Imported validation evidence was discarded.");
         }
         catch (Exception ex)
@@ -429,6 +555,7 @@ public partial class MainPage : ContentPage
 
     private async Task RefreshTemplateExplorerAsync()
     {
+        var previousSelection = _selectedTemplateEntry;
         _templateExplorerError = null;
         _templateExplorerEntries.Clear();
         try
@@ -490,7 +617,15 @@ public partial class MainPage : ContentPage
                 : $"{_templateExplorerError}{Environment.NewLine}Could not read template drafts: {ex.Message}";
         }
 
+        _selectedTemplateEntry = previousSelection is null
+            ? null
+            : _templateExplorerEntries.FirstOrDefault(entry =>
+                entry.IsDraft == previousSelection.IsDraft &&
+                string.Equals(entry.Identity.ToString(), previousSelection.Identity.ToString(),
+                    StringComparison.OrdinalIgnoreCase));
         RenderTemplateExplorer();
+        if (_ideWorkspace.ActiveWorkspace == IdeWorkspace.Template)
+            UpdateTemplatePreviewDataOptions();
     }
 
     private void RenderTemplateExplorer()
@@ -539,13 +674,16 @@ public partial class MainPage : ContentPage
 
         TemplateExplorerStatus.Text = _templateExplorerError is not null
             ? _templateExplorerError
-            : $"{entries.Length} package(s) shown. Category is inferred from the ID prefix; format 1.0 has no category field.";
+            : $"{entries.Length} package(s) shown. Select one to preview; Edit Files opens an isolated working copy. " +
+              "Category is inferred from the ID prefix because format 1.0 has no category field.";
         var selection = _selectedTemplateEntry;
         var selectedAvailable = selection is not null && Directory.Exists(selection.Directory);
         TemplateDuplicateButton.IsEnabled = selectedAvailable && selection!.IsValid && !_workspace.IsBusy;
         TemplateNewVersionButton.IsEnabled = selectedAvailable && selection!.IsValid && !_workspace.IsBusy;
         TemplateExportButton.IsEnabled = selectedAvailable && selection!.IsValid && !_workspace.IsBusy;
         TemplateOpenFolderButton.IsEnabled = selectedAvailable && !_workspace.IsBusy;
+        TemplateEditButton.IsEnabled = selectedAvailable && selection!.IsValid && !_workspace.IsBusy;
+        TemplateValidateButton.IsEnabled = selectedAvailable && selection!.IsValid && !_workspace.IsBusy;
         TemplateImportButton.IsEnabled = !_workspace.IsBusy;
         AuthoringOpenDocumentButton.IsEnabled = !_workspace.IsBusy;
     }
@@ -553,18 +691,129 @@ public partial class MainPage : ContentPage
     private void SelectTemplateEntry(TemplateExplorerEntry entry)
     {
         _selectedTemplateEntry = entry;
+        Interlocked.Increment(ref _templatePreviewRevision);
         RenderTemplateExplorer();
+        UpdateTemplatePreviewDataOptions();
+        if (_ideWorkspace.ActiveWorkspace == IdeWorkspace.Template)
+            QueueTemplatePreviewRefresh();
     }
 
-    private void SelectTemplateEntry(TemplatePackageIdentity identity)
+    private void SelectTemplateEntry(TemplatePackageIdentity identity, bool? isDraft = null)
     {
         _selectedTemplateEntry = _templateExplorerEntries.FirstOrDefault(entry =>
-            string.Equals(entry.Identity.ToString(), identity.ToString(), StringComparison.OrdinalIgnoreCase));
-        RenderTemplateExplorer();
+            string.Equals(entry.Identity.ToString(), identity.ToString(), StringComparison.OrdinalIgnoreCase) &&
+            (isDraft is null || entry.IsDraft == isDraft));
+        if (_selectedTemplateEntry is not null)
+            SelectTemplateEntry(_selectedTemplateEntry);
     }
 
     private IEnumerable<TemplatePackageIdentity> GetKnownTemplateIdentities() =>
         _templateExplorerEntries.Select(entry => entry.Identity).ToArray();
+
+    private Dictionary<string, string> GetTemplateWorkingContents(TemplateExplorerEntry entry)
+    {
+        var contents = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!entry.IsDraft) return contents;
+
+        var packageRoot = Path.GetFullPath(entry.Directory);
+        foreach (var document in _ideWorkspace.TemplateDocuments.Documents.OfType<FileTextDocumentSession>())
+        {
+            var path = Path.GetFullPath(document.FilePath);
+            var relative = Path.GetRelativePath(packageRoot, path);
+            if (relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+                Path.IsPathRooted(relative))
+                continue;
+            ValidateAuthoringDocumentPath(path);
+            contents[relative.Replace(Path.DirectorySeparatorChar, '/')] = document.Text;
+        }
+        return contents;
+    }
+
+    private void UpdateTemplatePreviewDataOptions()
+    {
+        if (TemplatePreviewDataPicker.SelectedIndex < 0)
+            TemplatePreviewDataPicker.SelectedIndex = 0;
+
+        var previousPage = TemplatePreviewCoursePagePicker.SelectedItem?.ToString();
+        TemplatePreviewCoursePagePicker.Items.Clear();
+        var selected = _selectedTemplateEntry;
+        CoursePage[] compatiblePages = selected is null
+            ? Array.Empty<CoursePage>()
+            : _workspace.CurrentProject?.Course.Pages.Where(page =>
+                    string.Equals(page.TemplateId, selected.Identity.Id, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(page.TemplateVersion, selected.Identity.Version, StringComparison.Ordinal))
+                .ToArray() ?? Array.Empty<CoursePage>();
+        foreach (var page in compatiblePages)
+            TemplatePreviewCoursePagePicker.Items.Add(page.Id);
+        TemplatePreviewCoursePagePicker.SelectedIndex = compatiblePages
+            .Select((page, index) => (page, index))
+            .FirstOrDefault(item => item.page.Id == previousPage).index;
+        if (compatiblePages.Length == 0)
+            TemplatePreviewCoursePagePicker.SelectedIndex = -1;
+
+        var useCoursePage = TemplatePreviewDataPicker.SelectedItem?.ToString() == "Course page";
+        TemplatePreviewCoursePagePicker.IsVisible =
+            _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template && useCoursePage;
+        TemplatePreviewCoursePagePicker.IsEnabled = compatiblePages.Length > 0;
+        TemplateCustomJsonEditor.IsVisible =
+            TemplatePreviewDataPicker.SelectedItem?.ToString() == "Custom JSON";
+    }
+
+    private void OnTemplatePreviewDataChanged(object? sender, EventArgs e)
+    {
+        Interlocked.Increment(ref _templatePreviewRevision);
+        UpdateTemplatePreviewDataOptions();
+        if (TemplatePreviewAutoRefreshSwitch.IsToggled)
+            QueueTemplatePreviewRefresh();
+    }
+
+    private void OnTemplatePreviewCoursePageChanged(object? sender, EventArgs e)
+    {
+        Interlocked.Increment(ref _templatePreviewRevision);
+        if (TemplatePreviewAutoRefreshSwitch.IsToggled)
+            QueueTemplatePreviewRefresh();
+    }
+
+    private void OnTemplateCustomJsonChanged(object? sender, TextChangedEventArgs e)
+    {
+        Interlocked.Increment(ref _templatePreviewRevision);
+        if (TemplatePreviewDataPicker.SelectedItem?.ToString() == "Custom JSON" &&
+            TemplatePreviewAutoRefreshSwitch.IsToggled)
+            QueueTemplatePreviewRefresh();
+    }
+
+    private void OnAuthoringJsonOnly(object? sender, EventArgs e) => SetTemplateWorkspaceMode("JSON");
+    private void OnAuthoringSplitView(object? sender, EventArgs e) => SetTemplateWorkspaceMode("Split");
+    private void OnAuthoringPreviewOnly(object? sender, EventArgs e) => SetTemplateWorkspaceMode("Preview");
+
+    private void SetTemplateWorkspaceMode(string mode)
+    {
+        _templateWorkspaceMode = mode;
+        var showEditor = mode != "Preview";
+        var showPreview = mode != "JSON";
+        AuthoringEditorPane.IsVisible = showEditor;
+        TemplatePreviewPane.IsVisible = showPreview &&
+                                       _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template;
+        AuthoringEditorPreviewGrid.ColumnDefinitions[0].Width =
+            showEditor ? GridLength.Star : new GridLength(0);
+        AuthoringEditorPreviewGrid.ColumnDefinitions[1].Width =
+            showEditor && showPreview ? new GridLength(6) : new GridLength(0);
+        AuthoringEditorPreviewGrid.ColumnDefinitions[2].Width =
+            showPreview ? GridLength.Star : new GridLength(0);
+        AuthoringJsonOnlyButton.BackgroundColor = mode == "JSON" ? Color.FromArgb("#D7E5FF") : Colors.White;
+        AuthoringSplitViewButton.BackgroundColor = mode == "Split" ? Color.FromArgb("#D7E5FF") : Colors.White;
+        AuthoringPreviewOnlyButton.BackgroundColor = mode == "Preview" ? Color.FromArgb("#D7E5FF") : Colors.White;
+    }
+
+    private void OnTemplatePreviewViewportChanged(object? sender, EventArgs e)
+    {
+        TemplatePreviewWebView.WidthRequest = TemplatePreviewViewportPicker.SelectedItem?.ToString() switch
+        {
+            "Tablet" => 768,
+            "Mobile" => 390,
+            _ => TemplatePreviewPane.Width > 0 ? Math.Max(200, TemplatePreviewPane.Width - 20) : -1
+        };
+    }
 
     private static string GetTemplateCategory(string id) =>
         id.Split('-', 2)[0].ToUpperInvariant() switch
@@ -602,7 +851,7 @@ public partial class MainPage : ContentPage
         AuthoringWorkspaceTitle.Text = isTemplate ? "Template Designer" : "Component Designer";
         AuthoringOpenDocumentButton.Text = isTemplate ? "Create Template..." : "Create Draft...";
         AuthoringWorkspaceSummary.Text = isTemplate
-            ? "Templates are discovered from the active library; package operations create disabled drafts."
+            ? "Select a template to preview it. Edit Files opens a disabled working copy; saves do not modify the active library."
             : "Open a file to create a draft copy. Component package management is planned for Phase 4.";
 
         if (!isTemplate) AuthoringDocumentList.Children.Clear();
@@ -715,7 +964,7 @@ public partial class MainPage : ContentPage
         if (documents?.ActiveDocument is not FileTextDocumentSession document) return;
         try
         {
-            DraftDocumentStore.ValidateDraftPath(document.FilePath, AuthoringDraftRoot, ProtectedAuthoringRoots);
+            ValidateAuthoringDocumentPath(document.FilePath);
             var changed = await document.CheckForExternalChangesAsync();
             if (!ReferenceEquals(_ideWorkspace.ActiveDocumentWorkspace, documents) ||
                 !ReferenceEquals(documents.ActiveDocument, document))
@@ -730,14 +979,37 @@ public partial class MainPage : ContentPage
         }
     }
 
+    private void ValidateAuthoringDocumentPath(string path)
+    {
+        var fullPath = Path.GetFullPath(path);
+        foreach (var root in new[] { AuthoringDraftRoot, TemplatePackageDraftRoot })
+        {
+            var fullRoot = Path.GetFullPath(root);
+            var relative = Path.GetRelativePath(fullRoot, fullPath);
+            if (relative == "." || relative == ".." ||
+                relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+                Path.IsPathRooted(relative))
+                continue;
+            DraftDocumentStore.ValidateDraftPath(fullPath, fullRoot, ProtectedAuthoringRoots);
+            return;
+        }
+        throw new IOException("The document is outside the authoring draft folders.");
+    }
+
     private void OnAuthoringDocumentTextChanged(object? sender, TextChangedEventArgs e)
     {
         var document = _ideWorkspace.ActiveDocumentWorkspace?.ActiveDocument;
         if (_loadingAuthoringEditor || document is null) return;
         document.RecordEdit(e.OldTextValue ?? string.Empty, e.NewTextValue ?? string.Empty);
         document.Text = e.NewTextValue ?? string.Empty;
-        document.SetDiagnostics(Array.Empty<TextDocumentDiagnostic>());
+        document.SetDiagnostics(TextDocumentValidation.Validate(document));
         RenderAuthoringWorkspace(reloadEditor: false);
+        if (_ideWorkspace.ActiveWorkspace == IdeWorkspace.Template)
+        {
+            Interlocked.Increment(ref _templatePreviewRevision);
+            if (TemplatePreviewAutoRefreshSwitch.IsToggled)
+                QueueTemplatePreviewRefresh();
+        }
     }
 
     private void OnAuthoringDiagnosticTapped(object? sender, TappedEventArgs e)
@@ -829,7 +1101,7 @@ public partial class MainPage : ContentPage
         SetBusy(true);
         try
         {
-            DraftDocumentStore.ValidateDraftPath(fileDocument.FilePath, AuthoringDraftRoot, ProtectedAuthoringRoots);
+            ValidateAuthoringDocumentPath(fileDocument.FilePath);
             if (await fileDocument.CheckForExternalChangesAsync())
             {
                 var choice = await DisplayActionSheet(
@@ -842,7 +1114,7 @@ public partial class MainPage : ContentPage
                             $"Reloading {Path.GetFileName(fileDocument.FilePath)} discards its unsaved editor changes.",
                             "Discard and Reload", "Cancel"))
                         return false;
-                    DraftDocumentStore.ValidateDraftPath(fileDocument.FilePath, AuthoringDraftRoot, ProtectedAuthoringRoots);
+                    ValidateAuthoringDocumentPath(fileDocument.FilePath);
                     await fileDocument.ReloadAsync();
                     RenderAuthoringWorkspace();
                     SetStatus($"Reloaded external changes from: {fileDocument.FilePath}");
@@ -865,9 +1137,11 @@ public partial class MainPage : ContentPage
                 return false;
             }
 
-            DraftDocumentStore.ValidateDraftPath(fileDocument.FilePath, AuthoringDraftRoot, ProtectedAuthoringRoots);
+            ValidateAuthoringDocumentPath(fileDocument.FilePath);
             await fileDocument.SaveAsync();
             RenderAuthoringWorkspace();
+            if (_ideWorkspace.ActiveWorkspace == IdeWorkspace.Template)
+                await RefreshTemplateExplorerAsync();
             SetStatus($"Saved document: {fileDocument.FilePath}");
             return true;
         }
@@ -2282,8 +2556,228 @@ public partial class MainPage : ContentPage
         await OnZoomChangedAsync();
     }
 
+    private void QueueTemplatePreviewRefresh()
+    {
+        CancelQueuedTemplatePreviewRefresh();
+        if (_ideWorkspace.ActiveWorkspace != IdeWorkspace.Template ||
+            !TemplatePreviewAutoRefreshSwitch.IsToggled)
+            return;
+        var cancellation = new CancellationTokenSource();
+        _templatePreviewRefreshCancellation = cancellation;
+        _ = RefreshTemplatePreviewAfterDelayAsync(cancellation);
+    }
+
+    private void CancelQueuedTemplatePreviewRefresh()
+    {
+        var cancellation = _templatePreviewRefreshCancellation;
+        _templatePreviewRefreshCancellation = null;
+        cancellation?.Cancel();
+    }
+
+    private async Task RefreshTemplatePreviewAfterDelayAsync(CancellationTokenSource cancellation)
+    {
+        try
+        {
+            await Task.Delay(350, cancellation.Token);
+            await RefreshTemplatePreviewAsync(cancellation.Token);
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            if (ReferenceEquals(_templatePreviewRefreshCancellation, cancellation))
+                _templatePreviewRefreshCancellation = null;
+            cancellation.Dispose();
+        }
+    }
+
+    private async Task RefreshTemplatePreviewAsync(CancellationToken cancellationToken)
+    {
+        var selected = _selectedTemplateEntry;
+        if (selected is null)
+        {
+            TemplatePreviewStatusLabel.Text = "Select a template to preview.";
+            return;
+        }
+        if (_templateLibrary is null)
+        {
+            TemplatePreviewStatusLabel.Text = "Configure a Template Library before previewing templates.";
+            return;
+        }
+
+        var selectedIdentity = selected.Identity.ToString();
+        var selectedDirectory = selected.Directory;
+        var revision = Interlocked.Read(ref _templatePreviewRevision);
+        try
+        {
+            TemplatePreviewStatusLabel.Text = "Rendering template preview…";
+            var snapshot = await _templateLibrary.GetSnapshotAsync(cancellationToken);
+            var workingContents = GetTemplateWorkingContents(selected);
+            var package = TemplatePackageDraftStore.CreatePreviewPackage(
+                selected.Directory, selected.Identity, workingContents);
+            var input = GetTemplatePreviewInput(package);
+            TemplatePreviewDataLabel.Text = input.Label;
+            var result = await Task.Run(() => _templatePreviewService.Render(
+                snapshot, selected.Directory, selected.Identity, workingContents,
+                input.ContentJson, input.ProjectFolder, input.Context, cancellationToken), cancellationToken);
+            if (cancellationToken.IsCancellationRequested ||
+                revision != Interlocked.Read(ref _templatePreviewRevision) ||
+                _ideWorkspace.ActiveWorkspace != IdeWorkspace.Template ||
+                _selectedTemplateEntry?.Identity.ToString() != selectedIdentity ||
+                _selectedTemplateEntry.Directory != selectedDirectory)
+                return;
+            if (!result.Success)
+            {
+                TemplatePreviewDiagnosticsLabel.Text = string.Join(Environment.NewLine, result.Diagnostics);
+                TemplatePreviewStatusLabel.Text = "Preview unchanged. " + string.Join(" ", result.Diagnostics);
+                return;
+            }
+
+            var previewRoot = _previewRoot ??
+                throw new InvalidOperationException("Preview cache is not initialized.");
+            await _previewWriteGate.WaitAsync(cancellationToken);
+            string previewDirectory;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (revision != Interlocked.Read(ref _templatePreviewRevision) ||
+                    _ideWorkspace.ActiveWorkspace != IdeWorkspace.Template ||
+                    _selectedTemplateEntry?.Identity.ToString() != selectedIdentity)
+                    return;
+                previewDirectory = Path.Combine(previewRoot, "template-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(previewDirectory);
+                try
+                {
+                    await File.WriteAllTextAsync(Path.Combine(previewDirectory, "index.html"),
+                        result.Html!, new UTF8Encoding(false), cancellationToken);
+                    foreach (var (name, bytes) in result.Assets)
+                    {
+                        if (!string.Equals(Path.GetFileName(name), name, StringComparison.Ordinal))
+                            throw new InvalidDataException($"Preview resource name is unsafe: '{name}'.");
+                        await File.WriteAllBytesAsync(Path.Combine(previewDirectory, name), bytes, cancellationToken);
+                    }
+                }
+                catch
+                {
+                    if (Directory.Exists(previewDirectory))
+                        Directory.Delete(previewDirectory, recursive: true);
+                    throw;
+                }
+            }
+            finally
+            {
+                _previewWriteGate.Release();
+            }
+
+            if (cancellationToken.IsCancellationRequested ||
+                revision != Interlocked.Read(ref _templatePreviewRevision) ||
+                _ideWorkspace.ActiveWorkspace != IdeWorkspace.Template ||
+                _selectedTemplateEntry?.Identity.ToString() != selectedIdentity)
+            {
+                if (Directory.Exists(previewDirectory))
+                    Directory.Delete(previewDirectory, recursive: true);
+                return;
+            }
+
+            if (_templatePreviewDirectory is not null)
+                _retiredTemplatePreviewDirectories.Add(_templatePreviewDirectory);
+            _templatePreviewDirectory = previewDirectory;
+            _templatePreviewPageIdsByPath = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [Path.GetFullPath(Path.Combine(previewDirectory, "index.html"))] = "template-preview"
+            };
+            _templatePreviewPagePath = Path.GetFullPath(Path.Combine(previewDirectory, "index.html"));
+            OnTemplatePreviewViewportChanged(this, EventArgs.Empty);
+            var previewUri = new UriBuilder(new Uri(_templatePreviewPagePath))
+            {
+                Query = "refresh=" + Guid.NewGuid().ToString("N")
+            };
+            TemplatePreviewWebView.Source = new UrlWebViewSource { Url = previewUri.Uri.AbsoluteUri };
+            TemplatePreviewDiagnosticsLabel.Text = "";
+            TemplatePreviewStatusLabel.Text = $"Preview ready — {selected.Identity} ({input.Label}).";
+            UpdateCommandState();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            TemplatePreviewDiagnosticsLabel.Text = ex.Message;
+            TemplatePreviewStatusLabel.Text = "Preview unchanged. " + ex.Message;
+            SetStatus($"Could not render template preview: {ex.Message}", isError: true);
+        }
+    }
+
+    private TemplatePreviewInput GetTemplatePreviewInput(TemplatePackage package)
+    {
+        var selection = TemplatePreviewDataPicker.SelectedItem?.ToString() ?? "Standard";
+        if (selection is "Standard" or "Minimal" or "Extensive" or "Invalid fixture")
+        {
+            var fixtureName = selection switch
+            {
+                "Minimal" => "minimal",
+                "Extensive" => "extensive",
+                "Invalid fixture" => "invalid",
+                _ => "standard"
+            };
+            var path = package.Files["examples." + fixtureName][0];
+            var content = new UTF8Encoding(false, true).GetString(package.FileContents[path].AsSpan());
+            return new TemplatePreviewInput(content, null, package.Directory, selection);
+        }
+
+        if (selection == "Custom JSON")
+            return new TemplatePreviewInput(TemplateCustomJsonEditor.Text ?? "", null,
+                _workspace.CurrentProject?.Folder ?? package.Directory, "Custom JSON");
+
+        var project = _workspace.CurrentProject;
+        var pageId = TemplatePreviewCoursePagePicker.SelectedItem?.ToString();
+        var pageIndex = project is null || pageId is null
+            ? -1
+            : Array.FindIndex(project.Course.Pages.ToArray(), page => page.Id == pageId);
+        if (project is null || pageIndex < 0)
+            throw new InvalidDataException("Select a compatible course page for preview data.");
+
+        var page = project.Course.Pages[pageIndex];
+        if (page.StructuredContent.ValueKind != System.Text.Json.JsonValueKind.Object)
+            throw new InvalidDataException($"Course page '{page.Id}' does not contain structured JSON.");
+        var quizPages = project.Course.Pages.Where(item =>
+                item.TemplateId.Equals("QUIZ-01", StringComparison.OrdinalIgnoreCase))
+            .Select(item => item.Id).ToArray();
+        var context = new TemplateAuthoringPreviewContext(
+            project.Course.Title,
+            project.Course.Identifier,
+            project.Course.Language,
+            page.Id,
+            $"Page {pageIndex + 1} of {project.Course.Pages.Count}",
+            quizPages.Length.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            string.Join(",", quizPages));
+        return new TemplatePreviewInput(page.StructuredContent.GetRawText(), context, project.Folder,
+            $"Course page: {page.Id}");
+    }
+
+    private sealed record TemplatePreviewInput(
+        string ContentJson,
+        TemplateAuthoringPreviewContext? Context,
+        string? ProjectFolder,
+        string Label);
+
     private async void OnRefreshPreview(object? sender, EventArgs e)
     {
+        if (_ideWorkspace.ActiveWorkspace == IdeWorkspace.Template)
+        {
+            CancelQueuedTemplatePreviewRefresh();
+            var templateCancellation = new CancellationTokenSource();
+            _templatePreviewRefreshCancellation = templateCancellation;
+            try
+            {
+                await RefreshTemplatePreviewAsync(templateCancellation.Token);
+            }
+            finally
+            {
+                if (ReferenceEquals(_templatePreviewRefreshCancellation, templateCancellation))
+                    _templatePreviewRefreshCancellation = null;
+                templateCancellation.Dispose();
+            }
+            return;
+        }
+
         CancelQueuedPreviewRefresh();
         var cancellation = new CancellationTokenSource();
         _previewRefreshCancellation = cancellation;
@@ -2301,11 +2795,17 @@ public partial class MainPage : ContentPage
 
     private async void OnOpenPreviewExternally(object? sender, EventArgs e)
     {
-        if (_previewPagePath is null) return;
-        var error = await _opener.OpenFileAsync(_previewPagePath);
+        var path = _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template
+            ? _templatePreviewPagePath
+            : _previewPagePath;
+        if (path is null) return;
+        var error = await _opener.OpenFileAsync(path);
         if (error is not null)
         {
-            PreviewStatusLabel.Text = error;
+            if (_ideWorkspace.ActiveWorkspace == IdeWorkspace.Template)
+                TemplatePreviewStatusLabel.Text = error;
+            else
+                PreviewStatusLabel.Text = error;
             SetStatus(error, isError: true);
         }
     }
@@ -2332,6 +2832,42 @@ public partial class MainPage : ContentPage
             _workspace.OpenPage(_projects, pageId);
             RefreshNavigation();
             RefreshCurrentInspectorView();
+        }
+    }
+
+    private void OnTemplatePreviewNavigating(object? sender, WebNavigatingEventArgs e)
+    {
+        if (!Uri.TryCreate(e.Url, UriKind.Absolute, out var uri) || !uri.IsFile ||
+            !_templatePreviewPageIdsByPath.ContainsKey(Path.GetFullPath(uri.LocalPath)))
+        {
+            e.Cancel = true;
+            TemplatePreviewStatusLabel.Text = "Navigation outside the local template preview is blocked.";
+        }
+    }
+
+    private void OnTemplatePreviewNavigated(object? sender, WebNavigatedEventArgs e)
+    {
+        if (e.Result != WebNavigationResult.Success)
+        {
+            TemplatePreviewStatusLabel.Text = $"Template preview could not be loaded: {e.Result}.";
+            return;
+        }
+
+        if (Uri.TryCreate(e.Url, UriKind.Absolute, out var uri) && uri.IsFile &&
+            _templatePreviewPageIdsByPath.TryGetValue(Path.GetFullPath(uri.LocalPath), out _))
+            _templatePreviewPagePath = Path.GetFullPath(uri.LocalPath);
+
+        foreach (var directory in _retiredTemplatePreviewDirectories.ToArray())
+        {
+            try
+            {
+                if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+                _retiredTemplatePreviewDirectories.Remove(directory);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                TemplatePreviewStatusLabel.Text = $"Could not clean a previous template preview: {ex.Message}";
+            }
         }
     }
 
@@ -2571,6 +3107,7 @@ public partial class MainPage : ContentPage
         var project = _workspace.CurrentProject;
         var canOpenPreview = _previewPagePath is not null &&
                              _previewRenderedPageId == _workspace.SelectedPageId;
+        var canOpenTemplatePreview = _templatePreviewPagePath is not null;
         var canEdit = isCourseWorkspace && hasDocument && !_workspace.IsBusy;
         var canEditAuthoring = !isCourseWorkspace && hasAuthoringDocument && !_workspace.IsBusy;
         PageJsonEditor.IsEnabled = canEdit;
@@ -2585,6 +3122,18 @@ public partial class MainPage : ContentPage
         AuthoringDocumentEditor.IsEnabled = AuthoringSearchEntry.IsEnabled =
             AuthoringReplaceEntry.IsEnabled = AuthoringFindNextButton.IsEnabled =
                 AuthoringReplaceButton.IsEnabled = canEditAuthoring;
+        TemplatePreviewDataPicker.IsEnabled = TemplatePreviewAutoRefreshSwitch.IsEnabled =
+                _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template && !_workspace.IsBusy;
+        TemplatePreviewCoursePagePicker.IsEnabled =
+                _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template &&
+                TemplatePreviewCoursePagePicker.Items.Count > 0 && !_workspace.IsBusy;
+        TemplateCustomJsonEditor.IsEnabled =
+                _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template && !_workspace.IsBusy;
+        TemplateEditButton.IsEnabled = TemplateValidateButton.IsEnabled =
+                _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template &&
+                _selectedTemplateEntry is { IsValid: true } && !_workspace.IsBusy;
+        TemplateOpenPreviewButton.IsEnabled =
+                _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template && canOpenTemplatePreview && !_workspace.IsBusy;
         AuthoringUndoButton.IsEnabled = canEditAuthoring && authoringDocument!.CanUndo;
         AuthoringRedoButton.IsEnabled = canEditAuthoring && authoringDocument!.CanRedo;
         OpenDocumentMenuItem.IsEnabled = OpenDocumentButton.IsEnabled =

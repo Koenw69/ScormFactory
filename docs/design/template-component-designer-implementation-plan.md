@@ -391,6 +391,16 @@ before beginning the next phase.
 - Tests: working-copy overlay isolation, preview/export parity, schema and fixture diagnostics,
   stale-render cancellation, no writes to project/library, and responsive/external-preview checks.
 
+Implementation note: the Template Designer opens declared text files from an app-owned, disabled
+working copy; selecting a library template alone remains read-only. Unsaved editor buffers are overlaid
+on the active immutable library snapshot and rendered by the existing `VersionedTemplateRenderer`.
+Desktop/tablet/mobile widths, data fixtures, custom JSON, compatible exact-version course pages,
+debounced refresh, manual refresh, split/JSON/preview views, and external-browser opening are available.
+Package fixture validation does not create or refresh browser-validation evidence. The preview runs
+trusted package JavaScript in the existing local-file WebView without a native application bridge; this
+is authoring convenience, not a sandbox or browser/LMS certification. Windows/MAUI UI acceptance remains
+a manual test.
+
 ### Phase 4 — Component Designer
 
 - Add component exploration, exact dependency/reference display, draft create/duplicate/edit/version,

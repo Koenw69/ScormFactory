@@ -54,6 +54,24 @@ public sealed class TemplatePackageDraftStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task WorkingCopyCanKeepTheActiveIdentityAndIsReused()
+    {
+        var source = Path.Combine(AppContext.BaseDirectory, "Samples", "TemplateLibrary", "templates", "INF-01", "1.0.0");
+        var identity = new TemplatePackageIdentity("template", "INF-01", "1.0.0");
+        var store = new TemplatePackageDraftStore(Path.Combine(_root, "drafts"));
+
+        var first = await store.CreateWorkingCopyAsync(source, identity);
+        var second = await store.CreateWorkingCopyAsync(source, identity);
+
+        Assert.Equal(identity, first.Identity);
+        Assert.Equal(first.Directory, second.Directory);
+        Assert.Contains("metadata.json", first.Files);
+        Assert.Contains("page.sbn", first.Files);
+        Assert.False(JsonDocument.Parse(await File.ReadAllBytesAsync(Path.Combine(first.Directory, "metadata.json")))
+            .RootElement.GetProperty("enabled").GetBoolean());
+    }
+
+    [Fact]
     public async Task CreateRejectsAnIdentityAlreadyInTheActiveLibrary()
     {
         var store = new TemplatePackageDraftStore(_root);

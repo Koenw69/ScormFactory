@@ -356,7 +356,7 @@
                                 <x:String>Validation failed</x:String>
                             </Picker.Items>
                         </Picker>
-                        <Grid Grid.Row="3" Padding="6,2" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto"
+                        <Grid Grid.Row="3" Padding="6,2" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto"
                               ColumnSpacing="4" RowSpacing="4">
                             <Button x:Name="AuthoringOpenDocumentButton" Text="Create Template..."
                                 Clicked="OnOpenAuthoringDocument" Margin="8,4" />
@@ -370,6 +370,10 @@
                                     Clicked="OnExportTemplate" IsEnabled="False" />
                             <Button x:Name="TemplateOpenFolderButton" Grid.Row="2" Grid.Column="1" Text="Open Folder"
                                     Clicked="OnOpenTemplateFolder" IsEnabled="False" />
+                            <Button x:Name="TemplateEditButton" Grid.Row="3" Text="Edit Files"
+                                    Clicked="OnEditTemplatePackage" IsEnabled="False" />
+                            <Button x:Name="TemplateValidateButton" Grid.Row="3" Grid.Column="1" Text="Validate"
+                                    Clicked="OnValidateTemplatePackage" IsEnabled="False" />
                         </Grid>
                         <Label x:Name="TemplateExplorerStatus" Grid.Row="4" Padding="8,2" FontSize="10"
                                TextColor="#667085" LineBreakMode="WordWrap" />
@@ -380,7 +384,7 @@
                 </Border>
             </Grid>
 
-        <Grid x:Name="AuthoringMainContent" Grid.Column="3" Padding="10" RowDefinitions="Auto,*"
+        <Grid x:Name="AuthoringMainContent" Grid.Column="3" Padding="10" RowDefinitions="Auto,Auto,*"
               RowSpacing="8" IsVisible="False">
                 <Grid RowDefinitions="Auto,Auto" Padding="12,6" BackgroundColor="White" RowSpacing="3">
                     <Grid ColumnDefinitions="*,Auto">
@@ -393,7 +397,35 @@
                            Text="Create a draft copy to edit. Switching workspaces preserves open documents."
                            FontSize="11" TextColor="#475467" LineBreakMode="TailTruncation" />
                 </Grid>
-                <Border Grid.Row="1" Padding="10" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
+                <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" ColumnSpacing="4">
+                    <Button x:Name="AuthoringJsonOnlyButton" Text="JSON Only" Clicked="OnAuthoringJsonOnly" />
+                    <Button x:Name="AuthoringSplitViewButton" Grid.Column="1" Text="Split"
+                            Clicked="OnAuthoringSplitView" />
+                    <Button x:Name="AuthoringPreviewOnlyButton" Grid.Column="2" Text="Preview Only"
+                            Clicked="OnAuthoringPreviewOnly" />
+                    <Picker x:Name="TemplatePreviewDataPicker" Grid.Column="3" Title="Preview data"
+                            SelectedIndex="0" SelectedIndexChanged="OnTemplatePreviewDataChanged" FontSize="11">
+                        <Picker.Items>
+                            <x:String>Standard</x:String>
+                            <x:String>Minimal</x:String>
+                            <x:String>Extensive</x:String>
+                            <x:String>Invalid fixture</x:String>
+                            <x:String>Custom JSON</x:String>
+                            <x:String>Course page</x:String>
+                        </Picker.Items>
+                    </Picker>
+                    <Picker x:Name="TemplatePreviewCoursePagePicker" Grid.Column="4" Title="Compatible course page"
+                            IsVisible="False" SelectedIndexChanged="OnTemplatePreviewCoursePageChanged"
+                            FontSize="11" />
+                    <HorizontalStackLayout Grid.Column="5" Spacing="3" VerticalOptions="Center">
+                        <Label Text="Auto" FontSize="11" VerticalOptions="Center" />
+                        <Switch x:Name="TemplatePreviewAutoRefreshSwitch" IsToggled="True" />
+                    </HorizontalStackLayout>
+                </Grid>
+                <Grid x:Name="AuthoringEditorPreviewGrid" Grid.Row="2" ColumnDefinitions="*,6,*"
+                      ColumnSpacing="0">
+                <Border x:Name="AuthoringEditorPane" Padding="10" Stroke="#D4D9E5"
+                        StrokeThickness="1" BackgroundColor="White">
                     <Grid RowDefinitions="Auto,Auto,*" RowSpacing="6">
                         <ScrollView Orientation="Horizontal" BackgroundColor="#E8ECF6">
                             <HorizontalStackLayout x:Name="AuthoringDocumentTabs" Padding="4" Spacing="4" />
@@ -437,8 +469,51 @@
                         </Grid>
                     </Grid>
                 </Border>
+                <BoxView Grid.Column="1" Color="#C7CEDB" />
+                <Border x:Name="TemplatePreviewPane" Grid.Column="2" Padding="8" Stroke="#D4D9E5"
+                        StrokeThickness="1" BackgroundColor="White">
+                    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" RowSpacing="5">
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
+                            <Label Text="Template Preview" FontAttributes="Bold" FontSize="16"
+                                   VerticalOptions="Center" />
+                            <Button Grid.Column="1" Text="Refresh" Clicked="OnRefreshPreview" />
+                            <Button x:Name="TemplateOpenPreviewButton" Grid.Column="2" Text="Open in Browser"
+                                    Clicked="OnOpenPreviewExternally" IsEnabled="False" />
+                        </Grid>
+                        <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,*" ColumnSpacing="5">
+                            <Label Text="Viewport" VerticalOptions="Center" FontSize="11" />
+                            <Picker x:Name="TemplatePreviewViewportPicker" Grid.Column="1" Title="Viewport"
+                                    SelectedIndex="0" SelectedIndexChanged="OnTemplatePreviewViewportChanged"
+                                    FontSize="11">
+                                <Picker.Items>
+                                    <x:String>Desktop</x:String>
+                                    <x:String>Tablet</x:String>
+                                    <x:String>Mobile</x:String>
+                                </Picker.Items>
+                            </Picker>
+                            <Label Grid.Column="2" Text="Custom JSON" VerticalOptions="Center" FontSize="11" />
+                            <Label Grid.Column="3" x:Name="TemplatePreviewDataLabel" Text="Standard example"
+                                   VerticalOptions="Center" FontSize="11" LineBreakMode="TailTruncation" />
+                        </Grid>
+                        <Editor x:Name="TemplateCustomJsonEditor" Grid.Row="2" HeightRequest="100"
+                                AutoSize="Disabled" IsVisible="False" FontFamily="monospace" FontSize="11"
+                                TextChanged="OnTemplateCustomJsonChanged"
+                                SemanticProperties.Description="Custom JSON content for template preview." />
+                        <ScrollView Grid.Row="3" Orientation="Horizontal" HorizontalOptions="Fill">
+                            <WebView x:Name="TemplatePreviewWebView"
+                                     Navigating="OnTemplatePreviewNavigating"
+                                     Navigated="OnTemplatePreviewNavigated"
+                                     HorizontalOptions="Fill" VerticalOptions="Fill" />
+                        </ScrollView>
+                        <Label x:Name="TemplatePreviewStatusLabel" Grid.Row="4" Text="Select a template to preview."
+                               FontSize="11" TextColor="#667085" LineBreakMode="WordWrap" />
+                        <Label x:Name="TemplatePreviewDiagnosticsLabel" Grid.Row="5" Text=""
+                               FontSize="10" TextColor="#B42318" LineBreakMode="WordWrap" />
+                    </Grid>
+                </Border>
                 </Grid>
             </Grid>
+        </Grid>
 
         <Grid Grid.Row="2" Padding="12,6" ColumnDefinitions="*,Auto" BackgroundColor="#E8ECF6">
             <Label x:Name="StatusLabel" Text="Ready" FontSize="12" VerticalOptions="Center" />

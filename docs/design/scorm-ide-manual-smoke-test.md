@@ -78,6 +78,17 @@ attributed to a specific run.
       `package/` wrapper and package files are preserved. Confirm validation evidence is not exported.
 - [ ] Open active and draft package folders and confirm the operating-system file explorer opens the
       selected location. Confirm export cancellation and overwrite confirmation work as expected.
+- [ ] Select an active template and confirm its standard example previews without changing the library.
+      Choose **Edit Files** and verify a disabled working copy is opened with metadata, Scriban/HTML,
+      schema, examples, CSS, and JavaScript files in document tabs.
+- [ ] Edit the template markup and schema without saving; confirm the preview uses the editor buffers and
+      the active library and course project remain unchanged. Save, close, and reopen the working copy to
+      confirm saved draft files persist independently.
+- [ ] Preview Standard, Minimal, Extensive, Invalid fixture, Custom JSON, and a compatible exact-version
+      course page. Confirm invalid JSON/schema/fixture diagnostics appear and do not replace the last good
+      preview. Verify debounced automatic and manual refresh.
+- [ ] Try Desktop, Tablet, and Mobile widths, JSON Only/Split/Preview Only, and Open in Browser from the
+      Template Designer. Confirm external navigation from the embedded preview is blocked.
 - [ ] Confirm activation and enablement are not implicit in import or draft creation; package
       publication and library reload are covered in the later publication phase.
 
