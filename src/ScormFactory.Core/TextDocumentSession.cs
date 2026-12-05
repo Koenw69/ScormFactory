@@ -95,9 +95,17 @@ public class TextDocumentSession(string id, string text, TextDocumentLanguage la
 
     public virtual void MarkSaved()
     {
-        SavedText = Text;
-        _undo.Clear();
-        _redo.Clear();
+        MarkSavedText(Text);
+    }
+
+    protected void MarkSavedText(string savedText)
+    {
+        SavedText = savedText;
+        if (Text == savedText)
+        {
+            _undo.Clear();
+            _redo.Clear();
+        }
     }
 
     protected void ResetText(string text)

@@ -93,6 +93,23 @@ public sealed class TextDocumentSessionTests
     }
 
     [Fact]
+    public async Task FailedSaveKeepsDirtyBufferAndDoesNotRecreateDeletedFile()
+    {
+        using var directory = new TemporaryDirectory();
+        var path = Path.Combine(directory.Path, "page.html");
+        await File.WriteAllTextAsync(path, "before");
+        var document = await new FileTextDocumentStore().OpenAsync(path);
+        document.RecordEdit(document.Text, "after");
+        document.Text = "after";
+        File.Delete(path);
+
+        await Assert.ThrowsAsync<FileNotFoundException>(() => document.SaveAsync());
+        Assert.True(document.IsDirty);
+        Assert.Equal("after", document.Text);
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
     public async Task FileDocumentRejectsInvalidUtf8AndClassifiesSupportedLanguages()
     {
         using var directory = new TemporaryDirectory();
@@ -115,6 +132,33 @@ public sealed class TextDocumentSessionTests
             (await OpenFileAsync(store, directory.Path, "layout.sbn")).Language);
         Assert.Equal(TextDocumentLanguage.PlainText,
             (await OpenFileAsync(store, directory.Path, "readme.txt")).Language);
+    }
+
+    [Fact]
+    public void JsonDiagnosticsReportLocationAndClearAfterCorrection()
+    {
+        var document = new TextDocumentSession("metadata.json", "{\n  \"name\": }", TextDocumentLanguage.Json);
+        var diagnostic = Assert.Single(TextDocumentValidation.Validate(document));
+        Assert.Equal(2, diagnostic.Line);
+        Assert.NotNull(diagnostic.Column);
+
+        document.Text = "{\"name\":\"valid\"}";
+        Assert.Empty(TextDocumentValidation.Validate(document));
+        document.Text = "{\"name\":1,\"name\":2}";
+        Assert.Single(TextDocumentValidation.Validate(document));
+    }
+
+    [Fact]
+    public void DiagnosticNavigationConvertsUtf8ColumnsToTextPositions()
+    {
+        const string text = "{\n  \"é\": }";
+        var document = new TextDocumentSession("metadata.json", text, TextDocumentLanguage.Json);
+        var diagnostic = Assert.Single(TextDocumentValidation.Validate(document));
+        var offset = TextDocumentValidation.GetTextOffset(text, diagnostic);
+
+        Assert.NotNull(offset);
+        Assert.Equal('}', text[offset.Value]);
+        Assert.Null(TextDocumentValidation.GetTextOffset(text, new TextDocumentDiagnostic("error")));
     }
 
     private static async Task<FileTextDocumentSession> OpenFileAsync(

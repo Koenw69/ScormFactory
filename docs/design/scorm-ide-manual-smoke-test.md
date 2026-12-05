@@ -42,6 +42,23 @@ the boxes below remain open until their specific results are recorded.
 - [ ] With unsaved changes, choose Discard from the Windows title-bar close prompt and confirm the
       application closes without saving the edits.
 
+## Template and component workspace foundation
+
+These scenarios are not yet verified on Windows or Mac Catalyst.
+
+- [ ] Create drafts from a template and component file. Edit both, switch between all three workspaces,
+      and confirm tabs, selection, and unsaved course and draft buffers are preserved.
+- [ ] Save each draft and confirm the source library files and course project remain unchanged. Confirm
+      the visible draft path identifies the file that was saved.
+- [ ] Edit a JSON draft to invalid syntax and select its diagnostic; confirm the cursor reaches the
+      reported location. Undo, redo, find and replace, and verify dirty indicators.
+- [ ] Change a draft externally, return to its tab, and confirm the change is reported. Exercise compare,
+      keep editing, and reload; confirm reload requires explicit discard of the unsaved buffer.
+- [ ] Exercise Save, Discard, and Cancel when closing a dirty draft and when exiting with changes in
+      multiple workspaces. A failed save must keep the application and unsaved buffer open.
+- [ ] Verify keyboard, clipboard, line numbers and large-file behavior of the current native editor.
+      The CodeMirror Windows WebView prototype and its offline/accessibility checks remain outstanding.
+
 ## Preview, validation, generation and packaging
 
 - [ ] Refresh the embedded preview and try Desktop, Tablet, and Mobile viewport widths and each zoom level.
