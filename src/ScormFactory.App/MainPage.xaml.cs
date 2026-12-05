@@ -353,7 +353,7 @@ public partial class MainPage : ContentPage
                 throw new InvalidDataException("Choose a .zip template package.");
             if (string.IsNullOrWhiteSpace(file.FullPath))
                 throw new IOException("The selected archive does not have a local path.");
-            var confirmed = await DisplayAlert("Import executable package?",
+            var confirmed = await DisplayAlertAsync("Import executable package?",
                 "The archive may contain executable HTML and JavaScript. It will be imported as a disabled draft and will not change the active library.",
                 "Import as disabled draft", "Cancel");
             if (!confirmed) return;
@@ -388,7 +388,7 @@ public partial class MainPage : ContentPage
             await _projectAccess.RememberAccessAsync(folder);
             var target = Path.Combine(folder, $"{selected.Identity.Id}-{selected.Identity.Version}.zip");
             var overwrite = File.Exists(target);
-            if (overwrite && !await DisplayAlert("Replace existing archive?",
+            if (overwrite && !await DisplayAlertAsync("Replace existing archive?",
                     $"The file already exists:{Environment.NewLine}{target}", "Replace", "Cancel"))
                 return;
 
@@ -531,7 +531,6 @@ public partial class MainPage : ContentPage
                 FontSize = 10,
                 Padding = new Thickness(7, 5),
                 HorizontalOptions = LayoutOptions.Fill,
-                HorizontalTextAlignment = TextAlignment.Start,
                 BackgroundColor = selected ? Color.FromArgb("#D7E5FF") : Colors.Transparent,
                 Command = new Command(() => SelectTemplateEntry(entry))
             };
@@ -2602,8 +2601,8 @@ public partial class MainPage : ContentPage
         var canGenerate = isCourseWorkspace && hasProject &&
                           (_templateFolder is not null || _templateLibraryFolder is not null) &&
                           !_workspace.IsBusy;
-        NewProjectButton.IsEnabled = NewProjectMenuItem.IsEnabled = isCourse && !_workspace.IsBusy;
-        OpenProjectButton.IsEnabled = OpenProjectMenuItem.IsEnabled = isCourse && !_workspace.IsBusy;
+        NewProjectButton.IsEnabled = NewProjectMenuItem.IsEnabled = isCourseWorkspace && !_workspace.IsBusy;
+        OpenProjectButton.IsEnabled = OpenProjectMenuItem.IsEnabled = isCourseWorkspace && !_workspace.IsBusy;
         CloseProjectButton.IsEnabled = CloseProjectMenuItem.IsEnabled = isCourseWorkspace && hasProject && !_workspace.IsBusy;
         SaveButton.IsEnabled = SaveMenuItem.IsEnabled =
             (isCourseWorkspace ? hasProject && _workspace.HasUnsavedChanges : authoringDocument?.IsDirty == true) &&
