@@ -1,6 +1,8 @@
 using ScormFactory.App.Services;
 using ScormFactory.Core;
 using CommunityToolkit.Maui.Storage;
+using System.Text;
+using System.Text.Json;
 
 namespace ScormFactory.App;
 
@@ -268,6 +270,41 @@ public partial class MainPage : ContentPage
         {
             SetStatus($"Could not reload the Template Library: {ex.Message}", isError: true);
         }
+    }
+
+    private async void OnExportTemplateCatalogue(object? sender, EventArgs e)
+    {
+        if (_workspace.IsBusy) return;
+        var library = _templateLibrary;
+        if (library is null)
+        {
+            SetStatus("No Template Library is loaded. Select or reload one in Application Settings.", isError: true);
+            return;
+        }
+
+        SetBusy(true);
+        try
+        {
+            var json = await library.GetCatalogueJsonAsync();
+            using var catalogue = JsonDocument.Parse(json);
+            var count = catalogue.RootElement.GetProperty("templates").GetArrayLength();
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
+            var result = await FileSaver.Default.SaveAsync("template-catalogue.json", stream, CancellationToken.None);
+            if (!result.IsSuccessful)
+            {
+                if (result.Exception is OperationCanceledException)
+                    SetStatus("Template catalogue export cancelled.");
+                else
+                    SetStatus($"Could not export the template catalogue: {result.Exception?.Message ?? "No file was saved."}", isError: true);
+                return;
+            }
+            SetStatus($"Exported {count} templates to: {result.FilePath}");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not export the template catalogue: {ex.Message}", isError: true);
+        }
+        finally { SetBusy(false); }
     }
 
     private async void OnNewProject(object? sender, EventArgs e)

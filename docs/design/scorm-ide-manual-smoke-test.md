@@ -68,6 +68,11 @@ until completed on their respective platforms.
       all five enabled templates and their dependencies.
 - [ ] Select an empty, missing, or malformed library and confirm a useful error appears and the previously
       selected location remains active; then reload a valid library without restarting.
+- [ ] Choose **Tools > Export Template Catalogue...**, save the JSON to a chosen location, and confirm the
+      reported count matches its template array. Inspect versioned project examples, schemas, component
+      examples, and evidence provenance; verify cancellation and an unwritable destination are handled.
+- [ ] Generate a project from a catalogue example, provide any referenced media, then open and render it.
+      Confirm disabled or stale-evidence templates are absent from a freshly exported catalogue.
 - [ ] Change a template file while the app is running; confirm a new render uses the edit without restart.
 - [ ] Temporarily make the selected package invalid, confirm preview/export reports a clear error and does
       not write a partial course, then restore the file and verify recovery.

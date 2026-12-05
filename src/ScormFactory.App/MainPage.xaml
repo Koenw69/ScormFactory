@@ -38,6 +38,7 @@
         <MenuBarItem Text="Tools">
             <MenuFlyoutItem x:Name="ValidateProjectMenuItem" Text="Validate Project"
                             Clicked="OnValidateProject" IsEnabled="False" />
+            <MenuFlyoutItem Text="Export Template Catalogue..." Clicked="OnExportTemplateCatalogue" />
             <MenuFlyoutItem Text="Templates" IsEnabled="False" />
             <MenuFlyoutItem Text="Components" IsEnabled="False" />
             <MenuFlyoutItem Text="Reports" IsEnabled="False" />

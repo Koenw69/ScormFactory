@@ -175,6 +175,12 @@ For example:
   ID and version for deterministic output. An empty array is valid when none are eligible; a failed
   library scan must instead report an error.
 
+Foundation Hardening Phase 3 extends the `1.0` catalogue additively: it includes supported project
+versions, a versioned-page `1.1` project schema and guidance, three passing content examples and an example
+project per template, plus schemas and examples for transitive component dependencies. Descriptions,
+schemas and examples are supplied by library authors; they must not contain secrets or private paths.
+Evidence remains an author assertion, not independent certification.
+
 Phase 2 implementation note: `validation.json` is a trusted library author's record of the browser
 checks, not a cryptographically verified test result. It records a fingerprint of the entire library
 snapshot (excluding the evidence file), so unrelated library changes also invalidate it. The fingerprint

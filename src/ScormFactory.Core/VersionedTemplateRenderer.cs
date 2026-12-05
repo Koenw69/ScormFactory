@@ -480,7 +480,7 @@ internal sealed class VersionedTemplateRenderer
         return matches[0];
     }
 
-    private static IReadOnlyList<TemplatePackage> ResolveComponentClosure(
+    internal static IReadOnlyList<TemplatePackage> ResolveComponentClosure(
         TemplateLibrarySnapshot snapshot, IEnumerable<TemplatePackage> roots)
     {
         var result = new List<TemplatePackage>();

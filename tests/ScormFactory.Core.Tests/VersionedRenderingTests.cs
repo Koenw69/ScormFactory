@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AngleSharp.Html.Parser;
+using Json.Schema;
 using ScormFactory.Core;
 using Xunit;
 
@@ -722,6 +723,59 @@ public sealed class VersionedRenderingTests : IDisposable
     }
 
     [Fact]
+    public async Task CatalogueContainsUsableProjectGuidanceExamplesAndComponentSchemas()
+    {
+        using var library = new TemplateLibrary(_library);
+        var json = await library.GetCatalogueJsonAsync();
+        using var catalogue = JsonDocument.Parse(json);
+        var root = catalogue.RootElement;
+        Assert.Equal("1.0", root.GetProperty("formatVersion").GetString());
+        Assert.Equal("1.1", root.GetProperty("catalogueProjectSchemaVersion").GetString());
+        Assert.Equal(new[] { "1.0", "1.1" },
+            root.GetProperty("supportedProjectSchemaVersions").EnumerateArray().Select(value => value.GetString()));
+        Assert.Contains("author-recorded", root.GetProperty("validationEvidence").GetString());
+        Assert.DoesNotContain(_library, json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("projectSettings", json, StringComparison.OrdinalIgnoreCase);
+        var projectSchema = JsonSchema.FromText(root.GetProperty("projectSchema").GetRawText());
+        var templates = root.GetProperty("templates").EnumerateArray().ToArray();
+        Assert.Equal(5, templates.Length);
+        foreach (var template in templates)
+        {
+            var id = template.GetProperty("id").GetString()!;
+            var version = template.GetProperty("version").GetString()!;
+            Assert.False(string.IsNullOrWhiteSpace(template.GetProperty("description").GetString()));
+            var contentSchema = JsonSchema.FromText(template.GetProperty("schema").GetRawText());
+            var exampleProject = template.GetProperty("projectExample");
+            Assert.True(projectSchema.Evaluate(exampleProject).IsValid, id);
+            Assert.Equal(version, CourseParser.Parse(exampleProject.GetRawText()).Pages[0].TemplateVersion);
+            foreach (var example in template.GetProperty("examples").EnumerateObject())
+            {
+                Assert.True(contentSchema.Evaluate(example.Value).IsValid, $"{id}: {example.Name}");
+                var projectJson = JsonSerializer.Serialize(new
+                {
+                    schemaVersion = "1.1",
+                    course = new { title = "Example course", identifier = "course", language = "en" },
+                    pages = new[] { new { id = "page", templateId = id, templateVersion = version, content = example.Value } }
+                });
+                using var project = JsonDocument.Parse(projectJson);
+                Assert.True(projectSchema.Evaluate(project.RootElement).IsValid, $"{id}: {example.Name}");
+                Assert.Equal(version, CourseParser.Parse(projectJson).Pages[0].TemplateVersion);
+                var templateDirectory = Path.Combine(_library, "templates", id, version);
+                var render = await new CourseRenderService().RenderAsync(projectJson, _library, projectFolder: templateDirectory);
+                Assert.True(render.Success, $"{id}: {example.Name}: {string.Join("; ", render.Errors)}");
+            }
+            foreach (var component in template.GetProperty("components").EnumerateArray())
+            {
+                Assert.Equal("component", component.GetProperty("kind").GetString());
+                var schema = JsonSchema.FromText(component.GetProperty("schema").GetRawText());
+                Assert.True(schema.Evaluate(component.GetProperty("example")).IsValid);
+            }
+        }
+        var quiz = templates.Single(template => template.GetProperty("id").GetString() == "QUIZ-01");
+        Assert.Contains("unique", quiz.GetProperty("guidance")[0].GetString());
+    }
+
+    [Fact]
     public async Task CatalogueRejectsEvidenceWhenFixturesOrEnablementFail()
     {
         using var library = new TemplateLibrary(_library);
@@ -733,6 +787,9 @@ public sealed class VersionedRenderingTests : IDisposable
         File.WriteAllText(metadata, json.ToJsonString());
         Assert.Contains((await library.GetValidationResultsAsync())
             .Single(result => result.Identity.Id == "INF-01").Errors, error => error.Contains("disabled"));
+        using (var disabled = JsonDocument.Parse(await library.GetCatalogueJsonAsync()))
+            Assert.DoesNotContain(disabled.RootElement.GetProperty("templates").EnumerateArray(),
+                item => item.GetProperty("id").GetString() == "INF-01");
         json["enabled"] = true;
         File.WriteAllText(metadata, json.ToJsonString());
         File.WriteAllText(Path.Combine(template.Directory, "tests", "invalid.json"), Fixture("examples/minimal.json"));
@@ -740,6 +797,9 @@ public sealed class VersionedRenderingTests : IDisposable
             .Single(validation => validation.Identity.Id == "INF-01");
         Assert.False(result.Eligible);
         Assert.Contains(result.Errors, error => error.Contains("accepts its invalid fixture"));
+        using var catalogue = JsonDocument.Parse(await library.GetCatalogueJsonAsync());
+        Assert.DoesNotContain(catalogue.RootElement.GetProperty("templates").EnumerateArray(),
+            item => item.GetProperty("id").GetString() == "INF-01");
     }
 
     [Fact]
