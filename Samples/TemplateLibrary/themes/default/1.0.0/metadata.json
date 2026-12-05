@@ -6,6 +6,6 @@
   "name": "Default",
   "description": "Basic default theme.",
   "enabled": true,
-  "files": { "css": ["theme.css"] },
+  "files": { "css": ["theme.css", "quiz.css"] },
   "dependencies": []
 }

@@ -1,0 +1,10 @@
+.single-choice-quiz { margin-block: 1.25rem; }
+.single-choice-quiz fieldset { border: 1px solid #c8d0dc; padding: 1rem; }
+.single-choice-quiz legend { padding-inline: .35rem; font-weight: 650; }
+.quiz-choice { display: flex; align-items: flex-start; gap: .6rem; margin-block: .75rem; }
+.quiz-choice input { margin-top: .35rem; }
+.quiz-choice input:focus-visible, .single-choice-quiz button:focus-visible { outline: 3px solid #ffb703; outline-offset: 3px; }
+.quiz-choice label { flex: 1; cursor: pointer; overflow-wrap: anywhere; }
+.single-choice-quiz button { padding: .6rem 1.2rem; border: 2px solid var(--accent); background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
+.quiz-error { color: #b42318; }
+.quiz-feedback { border-left: 4px solid var(--accent); padding: .7rem; }

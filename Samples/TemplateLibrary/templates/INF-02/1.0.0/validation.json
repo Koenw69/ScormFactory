@@ -1,6 +1,6 @@
 {
   "formatVersion": "1.0",
-  "snapshotFingerprint": "sha256:daeb631fa9e23773dc8892b74f15e9eda31359726031b44429b96c2b14d600ca",
+  "snapshotFingerprint": "sha256:f02682cdf7850c282f9ae62fc9994dda63859d26f66f14efad3b45152e5aee6e",
   "validatedAtUtc": "2026-12-04",
   "checks": {
     "javascript": {

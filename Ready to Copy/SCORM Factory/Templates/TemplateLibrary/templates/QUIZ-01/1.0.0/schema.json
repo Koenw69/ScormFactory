@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["title", "question", "choices", "feedback"],
+  "properties": {
+    "title": { "type": "string", "minLength": 1, "pattern": "\\S" },
+    "question": { "type": "string", "minLength": 1, "pattern": "\\S" },
+    "choices": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "required": ["id", "text", "correct"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+          "text": { "type": "string", "minLength": 1, "pattern": "\\S" },
+          "correct": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
+      "contains": { "type": "object", "required": ["correct"], "properties": { "correct": { "const": true } } },
+      "minContains": 1,
+      "maxContains": 1
+    },
+    "feedback": {
+      "type": "object",
+      "required": ["correct", "incorrect"],
+      "properties": {
+        "correct": { "type": "string", "minLength": 1, "pattern": "\\S" },
+        "incorrect": { "type": "string", "minLength": 1, "pattern": "\\S" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

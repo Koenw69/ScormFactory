@@ -86,6 +86,10 @@ internal sealed class VersionedTemplateRenderer
         {
             ["courseTitle"] = "Validation course",
             ["language"] = "en",
+            ["courseIdentifier"] = "validation-course",
+            ["pageId"] = "validation",
+            ["quizPageCount"] = "1",
+            ["quizPageIds"] = "validation",
             ["pagePosition"] = "Page 1 of 1",
             [TemplateRenderer.TrustedHtmlSystemKey] = NavigationBuilder.Build(["index.html"], 0)
         };
@@ -134,24 +138,31 @@ internal sealed class VersionedTemplateRenderer
         CheckSchema(schemaDocument.RootElement);
         ValidateContent(schemaText, page.StructuredContent,
             $"Page '{page.Id}', template '{template.Identity}'");
+        if (template.Identity.Id.Equals("QUIZ-01", StringComparison.OrdinalIgnoreCase))
+            ValidateQuizChoiceIds(page);
 
         var content = new ScriptObject();
         if (schemaDocument.RootElement.TryGetProperty("properties", out var properties) && properties.ValueKind == JsonValueKind.Object)
             foreach (var property in properties.EnumerateObject()) content.SetValue(property.Name, null, false);
         foreach (var property in page.StructuredContent.EnumerateObject())
             content.SetValue(property.Name, ToScriptValue(property.Value), false);
+        var systemObject = new ScriptObject();
+        systemObject.SetValue("course_title", WebUtility.HtmlEncode(system["courseTitle"]), true);
+        systemObject.SetValue("language", WebUtility.HtmlEncode(system["language"]), true);
+        systemObject.SetValue("page_position", WebUtility.HtmlEncode(system["pagePosition"]), true);
+        systemObject.SetValue("course_identifier", WebUtility.HtmlEncode(system["courseIdentifier"]), true);
+        systemObject.SetValue("page_id", WebUtility.HtmlEncode(system["pageId"]), true);
+        systemObject.SetValue("quiz_page_count", WebUtility.HtmlEncode(system["quizPageCount"]), true);
+        systemObject.SetValue("quiz_page_ids", WebUtility.HtmlEncode(system["quizPageIds"]), true);
         var pageGlobals = new ScriptObject();
         pageGlobals.SetValue("content", content, true);
+        pageGlobals.SetValue("system", systemObject, true);
         var renderCount = new[] { 0 };
         var componentStack = new List<string>();
         pageGlobals.SetValue("component", ComponentFunctions(page.StructuredContent, template.Dependencies,
             projectFolder, componentStack, renderCount), true);
         var pageHtml = RenderTemplate(Text(template, "html"), template, pageGlobals);
 
-        var systemObject = new ScriptObject();
-        systemObject.SetValue("course_title", WebUtility.HtmlEncode(system["courseTitle"]), true);
-        systemObject.SetValue("language", WebUtility.HtmlEncode(system["language"]), true);
-        systemObject.SetValue("page_position", WebUtility.HtmlEncode(system["pagePosition"]), true);
         var layoutGlobals = new ScriptObject();
         layoutGlobals.SetValue("system", systemObject, true);
         layoutGlobals.SetValue("page_html", pageHtml, true);
@@ -359,7 +370,7 @@ internal sealed class VersionedTemplateRenderer
         var referenced = new HashSet<string>(StringComparer.Ordinal);
         foreach (var element in document.All)
         {
-            if (element.LocalName is "style" or "iframe" or "object" or "embed" or "base" or "form")
+            if (element.LocalName is "style" or "iframe" or "object" or "embed" or "base")
                 errors.Add($"Unsupported output element '{element.LocalName}'.");
             if (element.LocalName == "meta" && element.HasAttribute("http-equiv"))
                 errors.Add("HTTP-equivalent metadata is not permitted.");
@@ -530,11 +541,28 @@ internal sealed class VersionedTemplateRenderer
                 $"{label} Content does not match its schema. {string.Join(" ", diagnostics)}"
             });
         }
+
         catch (CourseValidationException) { throw; }
         catch (Exception ex) when (ex is JsonSchemaException or RefResolutionException or JsonException)
         {
             throw new CourseValidationException(new[] { $"{label} has an invalid schema: {ex.Message}" });
         }
+    }
+
+    private static void ValidateQuizChoiceIds(CoursePage page)
+    {
+        var choices = page.StructuredContent.GetProperty("choices");
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var errors = new List<string>();
+        var index = 0;
+        foreach (var choice in choices.EnumerateArray())
+        {
+            var id = choice.GetProperty("id").GetString()!;
+            if (!seen.Add(id))
+                errors.Add($"Page '{page.Id}' content.choices[{index}].id duplicates choice ID '{id}'.");
+            index++;
+        }
+        if (errors.Count > 0) throw new CourseValidationException(errors);
     }
 
     private static string IdentityKey(TemplatePackageIdentity identity) =>

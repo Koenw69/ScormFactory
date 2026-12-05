@@ -1,0 +1,31 @@
+{
+  "formatVersion": "1.0",
+  "snapshotFingerprint": "sha256:f02682cdf7850c282f9ae62fc9994dda63859d26f66f14efad3b45152e5aee6e",
+  "validatedAtUtc": "2026-12-05",
+  "checks": {
+    "javascript": {
+      "passed": true,
+      "tool": "Playwright browser and Node.js test runner",
+      "version": "HeadlessChrome 158.0.0.0 / Node.js 26.13.0",
+      "details": "Required-answer validation, feedback, resubmission replacing the previous result, score updates, answer restoration across navigation and preview-only finish checked."
+    },
+    "accessibility": {
+      "passed": true,
+      "tool": "Playwright browser check",
+      "version": "HeadlessChrome 158.0.0.0",
+      "details": "Radio choices use fieldsets, legends and labels; validation and feedback are exposed through live regions."
+    },
+    "responsive": {
+      "passed": true,
+      "tool": "Playwright browser check",
+      "version": "HeadlessChrome 158.0.0.0",
+      "details": "No horizontal overflow at 320, 768 and 1280 pixels; minimal and extensive quiz content checked at 320 pixels."
+    },
+    "runtime": {
+      "passed": true,
+      "tool": "Node.js test runner",
+      "version": "Node.js 26.13.0",
+      "details": "Mock SCORM 1.2 score/status/commit/finish calls, unanswered-question scoring, persistence, retry failures and non-quiz behavior checked."
+    }
+  }
+}

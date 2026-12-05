@@ -1,0 +1,15 @@
+<h1>{{ content.title }}</h1>
+<form class="single-choice-quiz" data-quiz-form data-course="{{ system.course_identifier }}" data-page="{{ system.page_id }}" data-total="{{ system.quiz_page_count }}" data-pages="{{ system.quiz_page_ids }}" data-correct-feedback="{{ content.feedback.correct }}" data-incorrect-feedback="{{ content.feedback.incorrect }}">
+  <fieldset aria-describedby="quiz-error-{{ system.page_id }} quiz-feedback-{{ system.page_id }}">
+    <legend>{{ content.question }}</legend>
+{{ for choice in content.choices }}
+    <div class="quiz-choice">
+      <input id="quiz-{{ system.page_id }}-{{ choice.id }}" type="radio" name="quiz-{{ system.page_id }}" value="{{ choice.id }}" data-correct="{{ choice.correct }}">
+      <label for="quiz-{{ system.page_id }}-{{ choice.id }}">{{ choice.text }}</label>
+    </div>
+{{ end }}
+  </fieldset>
+  <p id="quiz-error-{{ system.page_id }}" class="quiz-error" data-quiz-error role="alert" aria-live="assertive" hidden></p>
+  <p id="quiz-feedback-{{ system.page_id }}" class="quiz-feedback" data-quiz-feedback role="status" aria-live="polite" hidden></p>
+  <button type="submit">Submit answer</button>
+</form>

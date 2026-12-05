@@ -25,6 +25,7 @@ public sealed class VersionedRenderingTests : IDisposable
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             File.Copy(file, destination);
         }
+
     }
 
     public void Dispose() => Directory.Delete(_root, true);
@@ -71,6 +72,7 @@ public sealed class VersionedRenderingTests : IDisposable
     [InlineData("Process Steps.json")]
     [InlineData("Legacy Two Page.json")]
     [InlineData("Accordion.json")]
+    [InlineData("Single Choice.json")]
     public async Task ReadyToCopyProjectsRenderAndPackageWithSuppliedFactory(string name)
     {
         var resources = Path.Combine(AppContext.BaseDirectory, "Ready to Copy");
@@ -175,14 +177,22 @@ public sealed class VersionedRenderingTests : IDisposable
     [InlineData("INT-01", "examples/standard.json")]
     [InlineData("INT-01", "examples/minimal.json")]
     [InlineData("INT-01", "examples/extensive.json")]
-    public async Task PhaseThreeTemplatesRenderExamplesWithReusableComponents(string templateId, string fixture)
+    [InlineData("QUIZ-01", "examples/standard.json")]
+    [InlineData("QUIZ-01", "examples/minimal.json")]
+    [InlineData("QUIZ-01", "examples/extensive.json")]
+    public async Task VersionedTemplatesRenderExamplesWithReusableComponents(string templateId, string fixture)
     {
         var sourceFolder = Path.Combine(_library, "templates", templateId, "1.0.0");
         var result = await new CourseRenderService().RenderAsync(
             Project(Fixture(templateId, fixture), templateId), _library, projectFolder: sourceFolder);
         Assert.True(result.Success, string.Join("; ", result.Errors));
         Assert.Contains("<h1>", result.Pages[0].Html);
-        Assert.Contains(templateId == "INT-01" ? "accordion.css" : "shared.css", result.Pages[0].Html);
+        Assert.Contains(templateId switch
+        {
+            "INT-01" => "accordion.css",
+            "QUIZ-01" => "quiz.css",
+            _ => "shared.css"
+        }, result.Pages[0].Html);
         Assert.True(result.LibraryVersion!.Packages.ContainsKey($"template/{templateId}/1.0.0"));
         if (templateId == "INF-02")
         {
@@ -197,11 +207,12 @@ public sealed class VersionedRenderingTests : IDisposable
             Assert.Contains("<li>", result.Pages[0].Html);
             Assert.True(result.LibraryVersion.Packages.ContainsKey("component/steps/1.0.0"));
         }
-        else
+        else if (templateId == "INT-01")
         {
             Assert.Contains("accordion.js", result.Assets.Keys);
             Assert.True(result.LibraryVersion.Packages.ContainsKey("component/accordion/1.0.0"));
         }
+        else Assert.Contains("single-choice-quiz", result.Pages[0].Html);
     }
 
     [Fact]
@@ -282,6 +293,7 @@ public sealed class VersionedRenderingTests : IDisposable
     [InlineData("INF-02")]
     [InlineData("INF-14")]
     [InlineData("INT-01")]
+    [InlineData("QUIZ-01")]
     public async Task PhaseThreeTemplatesRejectInvalidExamples(string templateId)
     {
         var result = await new CourseRenderService().RenderAsync(
@@ -315,6 +327,45 @@ public sealed class VersionedRenderingTests : IDisposable
         }
         Assert.Equal("<Overview>", buttons[0].TextContent);
         Assert.DoesNotContain("<script>alert(1)</script>", rendered.Pages[0].Html);
+    }
+
+    [Fact]
+    public async Task QuizSampleRendersAllPagesAndPackagesSharedRuntimeResources()
+    {
+        var sample = Path.Combine(AppContext.BaseDirectory, "Samples", "sample-quiz01-course.json");
+        var json = await File.ReadAllTextAsync(sample);
+        var preview = await new CourseRenderService().RenderAsync(json, _library, projectFolder: Path.GetDirectoryName(sample));
+        var generated = await new CourseGenerator().GenerateAsync(json, _library, _output, projectFolder: Path.GetDirectoryName(sample));
+        Assert.True(preview.Success, string.Join("; ", preview.Errors));
+        Assert.True(generated.Success, string.Join("; ", generated.Errors));
+        Assert.Equal(2, preview.Pages.Count);
+        Assert.All(preview.Pages, page =>
+        {
+            Assert.Contains("data-total=\"2\"", page.Html);
+            Assert.Contains("data-pages=\"colors,process\"", page.Html);
+            Assert.Contains("single-choice-quiz", page.Html);
+        });
+        Assert.Equal(preview.Pages[0].Html, await File.ReadAllTextAsync(generated.IndexPath!));
+        Assert.Equal(preview.Pages[1].Html, await File.ReadAllTextAsync(Path.Combine(generated.VersionFolder!, "process.html")));
+        Assert.Contains("quiz.css", preview.Assets.Keys);
+        Assert.Contains("course.js", preview.Assets.Keys);
+        var zip = Path.Combine(_output, "quiz.zip");
+        Scorm12Packager.CreatePackage(generated.VersionFolder!, zip);
+        using var archive = ZipFile.OpenRead(zip);
+        Assert.NotNull(archive.GetEntry("imsmanifest.xml"));
+        Assert.NotNull(archive.GetEntry("course.js"));
+        Assert.NotNull(archive.GetEntry("quiz.css"));
+    }
+
+    [Fact]
+    public async Task QuizRejectsDuplicateChoiceIdsWithPageAndJsonPath()
+    {
+        var json = Project("""
+            {"title":"Check","question":"Choose one.","choices":[{"id":"same","text":"A","correct":true},{"id":"same","text":"B","correct":false}],"feedback":{"correct":"Yes","incorrect":"No"}}
+            """, "QUIZ-01");
+        var result = await new CourseRenderService().RenderAsync(json, _library);
+        Assert.False(result.Success);
+        Assert.Contains(result.Errors, error => error.Contains("Page 'one'") && error.Contains("content.choices[1].id"));
     }
 
     [Fact]
@@ -558,8 +609,9 @@ public sealed class VersionedRenderingTests : IDisposable
         using var library = new TemplateLibrary(_library);
         var snapshot = await library.GetSnapshotAsync();
         var template = snapshot.Packages.Single(package => package.Identity.Id == "INF-01");
-        Assert.True((await library.GetValidationResultsAsync())
-            .Single(result => result.Identity.Id == "INF-01").Eligible);
+        var validation = (await library.GetValidationResultsAsync())
+            .Single(result => result.Identity.Id == "INF-01");
+        Assert.True(validation.Eligible, string.Join("; ", validation.Errors));
         File.Delete(Path.Combine(template.Directory, "validation.json"));
         var missing = await library.GetValidationResultsAsync();
         Assert.False(missing.Single(result => result.Identity.Id == "INF-01").Eligible);
@@ -593,7 +645,7 @@ public sealed class VersionedRenderingTests : IDisposable
         using var catalogue = JsonDocument.Parse(await library.GetCatalogueJsonAsync());
         var templates = catalogue.RootElement.GetProperty("templates").EnumerateArray()
             .ToDictionary(item => item.GetProperty("id").GetString()!, StringComparer.Ordinal);
-        Assert.Equal(new[] { "INF-01", "INF-02", "INF-14", "INT-01" }, templates.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { "INF-01", "INF-02", "INF-14", "INT-01", "QUIZ-01" }, templates.Keys.Order(StringComparer.Ordinal));
         Assert.Equal("image", templates["INF-02"].GetProperty("dependencies")[0].GetProperty("id").GetString());
         Assert.Equal("1.0.0", templates["INF-02"].GetProperty("dependencies")[0].GetProperty("version").GetString());
         Assert.Equal("steps", templates["INF-14"].GetProperty("dependencies")[0].GetProperty("id").GetString());
