@@ -4,7 +4,7 @@
 
 **Approved 2026-12-05.** Implementation proceeds one phase and one pull request at a time, with approval required before each subsequent phase.
 
-## Baseline and current implementation
+## Baseline before Foundation Hardening
 
 - `ScormFactory.Core` owns file-based project parsing, validation, atomic/conflict-aware saves, the shared preview/export rendering pipeline, SCORM 1.2 packaging, and template-library discovery. The MAUI app owns project/workspace interaction and stores recent projects, bookmarks, and workspace preferences in local `settings.json`.
 - The versioned `TemplateLibrary` scanner accepts the configured folder itself as a library root or a parent containing a `TemplateLibrary` child. It supports explicit rescans, and `GetCatalogueJsonAsync` already filters for enabled templates, passing fixtures, and current recorded browser evidence.
@@ -24,9 +24,20 @@
 
 1. **Template folder semantics:** Existing instructions configure a parent folder that contains legacy HTML templates and may contain `TemplateLibrary/`; the scanner also accepts a direct library root. The settings UI should retain both supported forms. Legacy projects continue to resolve their HTML files from the selected root/parent when present, or from the packaged legacy-template location otherwise. Validation must scan a candidate library before committing the new setting; an invalid candidate must not replace the saved or active configuration. On Mac Catalyst, any chosen path also needs valid user-selected folder authorization; this plan does not expand unrelated Mac Catalyst behavior.
 2. **Application vs project settings:** The root belongs in the existing local application settings store, not project JSON. Existing settings without the new optional field must continue loading and use the packaged per-platform setting as a migration fallback.
-3. **Close interception:** Windows uses the cancellable WinUI `AppWindow.Closing` event. The handler cancels the immediate close before awaiting the shared Save/Discard/Cancel workflow, then closes the native window only after approval. Mac Catalyst native window-close interception remains out of scope; use **File > Exit** for the protected exit flow there. The Windows title-bar behavior still requires a Windows smoke test.
-4. **Catalogue completeness:** The current contract has correct eligibility filtering but lacks enough context for an AI agent to construct projects. Extend it additively while retaining existing fields and their meanings. Include template and required-component schemas/examples, exact pinned identities, supported project schema versions and page/project shape guidance, and usage text when available. Clearly identify validation records as author-recorded evidence, not independent certification. Emit no local paths, credentials, or application settings.
-5. **Desktop verification:** A Linux test run cannot establish native window-close behavior, folder-picker behavior, or Windows rendering/export behavior. These need explicit Windows manual checks; they must remain reported as unverified until run.
+3. **Close interception:** Windows uses the cancellable WinUI `AppWindow.Closing` event. The handler cancels the immediate close before awaiting the shared Save/Discard/Cancel workflow, then closes the native window only after approval. Mac Catalyst native window-close interception remains out of scope; use **File > Exit** for the protected exit flow there. The user reported a successful Phase 2 smoke test; individual close scenarios were not specified.
+4. **Catalogue completeness:** The contract was extended additively with project guidance, examples and component schemas. Validation records are author-recorded evidence, not independent certification. Application settings and library file locations are not exported; library-authored descriptions, schemas and examples are included verbatim and must not contain secrets or private paths.
+5. **Desktop verification:** The user reported successful Phase 1 and 2 smoke tests and approved Phase 3 after smoke testing. Platform versions and individual results were not supplied; detailed checklist scenarios remain unverified. A Linux test run cannot establish desktop behavior.
+
+## Phase 4 regression status
+
+- Core and JavaScript suites exercise legacy and versioned projects, all five templates, preview/export
+  parity, catalogue eligibility and SCORM 1.2 packaging. See the Phase 4 PR for current test results.
+- The Windows build and detailed desktop checks cannot be reproduced in this Linux environment.
+  The user's smoke-test reports are recorded above without inferring which scenarios were exercised.
+- Mac Catalyst native window close is not guarded; use **File > Exit**. Mac Catalyst desktop verification
+  and the unchecked scenarios in `scorm-ide-manual-smoke-test.md` remain outstanding.
+- The earlier attempt to update `scorm-ide-implementation-plan.md` was denied; historical statements in
+  that file about native close may be outdated. This plan and the smoke-test checklist describe current behavior.
 
 ## Phased implementation
 

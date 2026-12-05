@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Xml.Linq;
 using AngleSharp.Html.Parser;
 using Json.Schema;
 using ScormFactory.Core;
@@ -93,11 +94,27 @@ public sealed class VersionedRenderingTests : IDisposable
         var result = await new CourseGenerator().GenerateAsync(project.Json, templates, _output, projectFolder: project.Folder);
         Assert.True(preview.Success, string.Join("; ", preview.Errors));
         Assert.True(result.Success, string.Join("; ", result.Errors));
-        Assert.Equal(preview.Pages[0].Html, await File.ReadAllTextAsync(result.IndexPath!));
+        foreach (var page in preview.Pages)
+            Assert.Equal(page.Html, await File.ReadAllTextAsync(Path.Combine(result.VersionFolder!, page.FileName)));
+        foreach (var (asset, contents) in preview.Assets)
+            Assert.Equal(contents, await File.ReadAllBytesAsync(Path.Combine(result.VersionFolder!, asset)));
         var zip = Path.Combine(_output, "test.zip");
         Scorm12Packager.CreatePackage(result.VersionFolder!, zip);
         using var archive = ZipFile.OpenRead(zip);
-        Assert.NotNull(archive.GetEntry("imsmanifest.xml"));
+        using var manifestStream = archive.GetEntry("imsmanifest.xml")!.Open();
+        var manifest = XDocument.Load(manifestStream);
+        XNamespace imscp = "http://www.imsproject.org/xsd/imscp_rootv1p1p2";
+        XNamespace adlcp = "http://www.adlnet.org/xsd/adlcp_rootv1p2";
+        Assert.Equal("1.2", manifest.Root!.Element(imscp + "metadata")!.Element(imscp + "schemaversion")!.Value);
+        var resource = manifest.Root.Element(imscp + "resources")!.Element(imscp + "resource")!;
+        Assert.Equal("sco", resource.Attribute(adlcp + "scormtype")!.Value);
+        Assert.Equal("index.html", resource.Attribute("href")!.Value);
+        var listedFiles = resource.Elements(imscp + "file").Select(file => file.Attribute("href")!.Value).ToHashSet();
+        foreach (var file in preview.Pages.Select(page => page.FileName).Concat(preview.Assets.Keys))
+        {
+            Assert.Contains(file, listedFiles);
+            Assert.NotNull(archive.GetEntry(file));
+        }
         if (name == "Text and Image.json")
             Assert.Contains(archive.Entries, entry => entry.Name.StartsWith("media-", StringComparison.Ordinal));
     }

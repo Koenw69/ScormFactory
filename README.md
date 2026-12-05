@@ -195,23 +195,25 @@ selected page, the selection remains in the Explorer; clearing the search restor
 Selecting a hidden page in the Explorer clears the search so that both views show the selection.
 
 Page titles come from non-blank `content.title` when present; otherwise the page ID is shown. Page
-validation starts as **Not checked** and updates after using **Validate Project**. Media is **Unavailable**
-because the current schema defines no media paths. The current schema has no chapters, so none are invented.
+validation starts as **Not checked** and updates after using **Validate Project**. The media management
+panel is unavailable; versioned image templates can nevertheless resolve project-relative image files.
+The current schema has no chapters, so none are invented.
 
 Selecting a page opens it in a document tab. Multiple pages can remain open independently. The JSON editor
 shows one page fragment at a time; valid edits update the in-memory project, while invalid edits leave the
 last valid page in place and prevent saving. Save checks that the project file has not changed externally
 and writes atomically. Page fragments retain unknown properties; edits cannot change the page ID. Save As
 creates a new file in the same customer folder and changes the active project only after it can be reopened.
-Unsaved changes are indicated in tabs and the status bar. Closing a dirty document or project, or choosing
-File > Exit, offers Save, Discard or Cancel.
+Unsaved changes are indicated in tabs and the status bar. Closing a dirty document or project, opening or
+creating another project, choosing File > Exit, or closing the Windows window offers Save, Discard or
+Cancel. Cancel and failed saves leave the current project open. On Mac Catalyst, use File > Exit; native
+window close is not intercepted.
 
 The editor uses the built-in MAUI text editor with a numbered gutter, search, copy/paste and bounded undo/
 redo. Press Enter in the JSON search field to select the next match. Primary workspace controls have
 stable accessibility/test identifiers; the JSON search and editor expose accessibility hints. Validation
 and unsaved status is distinguished by text and color. Syntax coloring is not available in this control
-and is deferred until a compatible editor can be validated for both supported desktop targets. The native
-window close button is not intercepted yet.
+and is deferred until a compatible editor can be validated for both supported desktop targets.
 
 The embedded learner preview uses the same Core course renderer as export, with page navigation, explicit
 refresh, a short debounce after valid edits, desktop/tablet/mobile viewport widths, zoom, and an explicit
@@ -220,9 +222,9 @@ the selected page. JSON-only, split and preview-only layouts are available; spli
 panes remain resizable. A failed render leaves the last successful preview displayed.
 
 Preview output includes the template stylesheet and JavaScript files supported by the existing export
-contract. The project schema does not define project media paths, so project images/audio/video are not
-resolved by the preview. The WebView's local-file behavior and viewport/zoom controls still need Windows
-and Mac Catalyst verification.
+contract. Versioned image templates resolve supported local images relative to the project folder;
+audio/video and media management are not implemented. Detailed WebView local-file and viewport/zoom
+checks remain pending on Windows and Mac Catalyst.
 
 The Inspector also provides **Page Settings**, **Template Info**, and **Project Settings**. Page Settings
 edits the selected page's template ID and existing string content fields; its page ID is read-only while
@@ -240,8 +242,8 @@ status, reports template errors and unused-content warnings, verifies the config
 warns if the project file changed externally. It does not save project JSON or generate a course.
 Output-folder write access is checked with a temporary probe file that is removed immediately. Invalid
 editor buffers are reported separately from the last valid project model; the previous successful preview
-remains available after render failures. Media is shown as unavailable because the current project schema
-defines no media paths.
+remains available after render failures. The separate media management status is shown as unavailable;
+render validation still checks versioned image references.
 
 The status bar shows the project filename, output folder, schema version, validation state, media
 availability and saved/unsaved state. Layout mode and supported pane sizes persist in the existing local
