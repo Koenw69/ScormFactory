@@ -86,7 +86,8 @@ public partial class MainPage : ContentPage
                 var library = new TemplateLibrary(template.Folder);
                 _templateLibrary = library;
                 var snapshot = await library.GetSnapshotAsync();
-                if (File.Exists(Path.Combine(template.Folder, "library.json")) && !snapshot.ScanSucceeded)
+                if ((File.Exists(Path.Combine(template.Folder, "library.json")) ||
+                     Directory.Exists(Path.Combine(template.Folder, "TemplateLibrary"))) && !snapshot.ScanSucceeded)
                     SetStatus(string.Join(Environment.NewLine, snapshot.Errors), isError: true);
             }
         }
@@ -602,7 +603,8 @@ public partial class MainPage : ContentPage
         TemplateLibrarySnapshot? librarySnapshot = null;
         string? libraryError = null;
         if (_templateLibrary is not null && _templateFolder is not null &&
-            File.Exists(Path.Combine(_templateFolder, "library.json")))
+            (File.Exists(Path.Combine(_templateFolder, "library.json")) ||
+             Directory.Exists(Path.Combine(_templateFolder, "TemplateLibrary"))))
         {
             try { librarySnapshot = await _templateLibrary.GetSnapshotAsync(); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException or NotSupportedException)

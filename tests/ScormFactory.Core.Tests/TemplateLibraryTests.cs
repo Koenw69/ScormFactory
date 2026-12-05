@@ -44,6 +44,40 @@ public sealed class TemplateLibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task NestedLibraryTakesPrecedenceAndReloadsWithoutFallingBackOnErrors()
+    {
+        AddPackage("template", "nested");
+        using var library = new TemplateLibrary(_root);
+        Assert.True((await library.GetSnapshotAsync()).ScanSucceeded);
+
+        var nested = Path.Combine(_root, "TemplateLibrary");
+        Directory.CreateDirectory(nested);
+        File.Move(Path.Combine(_root, "library.json"), Path.Combine(nested, "library.json"));
+        foreach (var kind in new[] { "layouts", "themes", "runtimes", "templates" })
+            Directory.Move(Path.Combine(_root, kind), Path.Combine(nested, kind));
+        File.WriteAllText(Path.Combine(_root, "library.json"), """{"formatVersion":"invalid"}""");
+
+        var snapshot = await library.ReloadAsync();
+        Assert.True(snapshot.ScanSucceeded, string.Join("; ", snapshot.Errors));
+        Assert.Contains(snapshot.Packages, p => p.Identity.Id == "nested");
+
+        File.WriteAllText(Path.Combine(nested, "library.json"), "{}");
+        var invalid = await library.ReloadAsync();
+        Assert.False(invalid.ScanSucceeded);
+    }
+
+    [Fact]
+    public async Task NestedLibraryCannotBeASymbolicLink()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var nested = Path.Combine(_root, "TemplateLibrary");
+        Directory.CreateSymbolicLink(nested, _root);
+        using var library = new TemplateLibrary(_root);
+        var snapshot = await library.GetSnapshotAsync();
+        Assert.Contains(snapshot.Errors, error => error.Contains("Symbolic links"));
+    }
+
+    [Fact]
     public async Task ReloadReflectsEditsDisablingAndMissingFilesWithoutMutatingPriorSnapshot()
     {
         var directory = AddPackage("template", "INF-01");

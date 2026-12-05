@@ -52,11 +52,25 @@ ignoring case. Subdirectories and non-JavaScript extra assets are not copied.
 
 ### Versioned library and INF-01 (Phase 2)
 
-Copy the **contents** of `Samples/TemplateLibrary/` into the configured template folder alongside
-the legacy sample files above. Open `Samples/sample-inf01-course.json` to preview or export INF-01.
-The configured folder contains both `library.json` and the `templates`, `layouts`, `themes` and
-`runtimes` directories. The project selects INF-01 version `1.0.0` explicitly; `library.json` selects
-the layout, theme and runtime. Generated files run without the Factory or an AI provider.
+Copy the entire **`Samples/TemplateLibrary` folder** into the configured template folder, alongside
+the legacy sample files above. For example, if the configured folder is `C:\ScormFactory\Templates`,
+the result is:
+
+```
+C:\ScormFactory\Templates\TemplateLibrary\library.json
+C:\ScormFactory\Templates\TemplateLibrary\templates\
+C:\ScormFactory\Templates\TemplateLibrary\components\
+C:\ScormFactory\Templates\TemplateLibrary\layouts\
+C:\ScormFactory\Templates\TemplateLibrary\themes\
+C:\ScormFactory\Templates\TemplateLibrary\runtimes\
+```
+
+Existing installations with `library.json` and these directories directly in the configured folder
+continue to work. If both layouts exist, `TemplateLibrary` takes precedence; its configuration and
+packages are not combined with the old files. Back up any customized library before replacing it.
+Open `Samples/sample-inf01-course.json` to preview or export INF-01. The project selects INF-01
+version `1.0.0` explicitly; `library.json` selects the layout, theme and runtime. Generated files run
+without the Factory or an AI provider.
 
 The [Phase 0 contracts](docs/design/template-engine-phase-0-contracts.md) describe `library.json`,
 package directories, metadata and dependency identities. The IDE discovers packages when this folder
