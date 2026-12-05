@@ -104,6 +104,9 @@ Stylesheets currently cannot contain `url(...)` or `@import`, output references 
 root-level files, and inline scripts/styles are rejected. Schema references must be local fragments.
 Templates and components are trusted presentation code, not a sandbox for untrusted authors.
 
+For package metadata, file roles, schemas, Scriban usage, reload behavior, catalogue eligibility and
+release checks, see the [external template library authoring guide](docs/template-library-authoring.md).
+
 Open the installed `development tests/Text and Image.json` with its neighboring `media/` folder to preview the
 responsive text-and-image template. `development tests/Process Steps.json` demonstrates the ordered
 process-steps template. The component packages and templates are under `Samples/TemplateLibrary/`.
@@ -298,8 +301,8 @@ depends on that LMS.
 
 - **Phase 2:** Core tests cover INF-01 fixtures, schema validation, rendering, catalogue evidence, legacy compatibility and SCORM packaging. The user confirmed the generated course worked in their LMS; LMS details were not specified.
 - **Phase 3:** Core tests cover INF-02/INF-14 fixtures, component resolution, media validation, resource deduplication, and SCORM packaging. Browser checks cover responsive output and mock SCORM API behavior. The new templates have not been independently accepted in a real LMS.
-- **Phase 5:** Core and JavaScript tests cover QUIZ-01 schemas, feedback, score aggregation, SCORM score/status calls and retry failures. Browser checks use a mock SCORM API; Windows IDE WebView and real-LMS acceptance remain to be tested.
+- **Phase 5:** Core and JavaScript tests cover QUIZ-01 schemas, feedback, score aggregation, SCORM score/status calls and retry failures. The user reports that the Windows ready-to-copy setup works and real-LMS acceptance succeeded; LMS/version details were not provided. See the [Phase 6 acceptance record](docs/design/template-engine-phase-6-acceptance.md).
 - **Phase 1 user check:** The user reported that the application opened without errors and looked good; the platform and other workflows were not specified.
 - **Phase 7:** Visual/accessibility refinements are in place and the Windows/Mac Catalyst manual smoke-test checklist is in `docs/design/scorm-ide-manual-smoke-test.md`.
-- **Desktop verification outstanding:** The Linux environment has no .NET workloads installed; the Windows-targeted app build stops with `NETSDK1147` requiring `maui-tizen`. Windows and Mac Catalyst builds and editor/save/preview/settings/validation workflow smoke tests have not been completed. No MAUI UI test project is currently configured.
+- **Desktop verification outstanding:** The Linux environment lacks MAUI workloads; a Mac Catalyst build stops with `NETSDK1147` for missing `maui-tizen` and `wasm-tools`. Mac Catalyst build and IDE/WebView smoke tests remain outstanding. No MAUI UI test project is currently configured.
 - SCORM runtime lifecycle was exercised with browser and Node.js mock harnesses; these checks do not replace acceptance in each target LMS.

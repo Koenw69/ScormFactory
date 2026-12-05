@@ -28,7 +28,7 @@ function node(attributes = {}) {
 
 function createCourse({ api = false, store = new SessionStore(), page = 'q1', total = 2,
   pages = 'q1,q2', correctId = 'yes', setFailure = null, commitFailure = false, finishFailure = false,
-  storageUnavailable = false } = {}) {
+  storageUnavailable = false, pageKind = 'quiz' } = {}) {
   const error = node();
   const feedback = node();
   const choices = [
@@ -73,9 +73,10 @@ function createCourse({ api = false, store = new SessionStore(), page = 'q1', to
   }
   const document = {
     listeners: {},
-    querySelector: selector => selector === '.course-page' ? coursePage :
+    querySelector: selector => selector === '[data-scorm-course]' && pageKind === 'legacy' ? coursePage :
+      selector === '.course-page[data-course]' && pageKind !== 'legacy' ? coursePage :
       selector === '.completion-status' ? completion : null,
-    querySelectorAll: selector => selector === '[data-quiz-form]' ? [form] :
+    querySelectorAll: selector => selector === '[data-quiz-form]' ? (pageKind === 'quiz' ? [form] : []) :
       selector === '[data-action="finish-course"]' ? [finish] : [],
     addEventListener(type, handler) { this.listeners[type] = handler; }
   };
@@ -121,6 +122,29 @@ test('SCORM finish reports latest scores, counts unanswered pages wrong, and cle
   assert.deepEqual(course.calls.slice(-2).map(call => call[0]), ['commit', 'finish']);
   assert.match(course.completion.textContent, /score \(50%\).*LMS/i);
   assert.equal(course.store.getItem('scorm12-quiz-run:course'), null);
+});
+
+test('quiz state and SCORM session survive informational and legacy pages', () => {
+  const store = new SessionStore();
+  const quiz = createCourse({ api: true, store, total: 1, pages: 'q1' });
+  quiz.select('yes');
+  quiz.submit();
+  const run = store.getItem('scorm12-quiz-run:course');
+
+  const info = createCourse({ api: true, store, total: 1, pages: 'q1', pageKind: 'info' });
+  assert.equal(info.calls.some(call => call[0] === 'initialize'), false);
+  assert.equal(store.getItem('scorm12-quiz-run:course'), run);
+
+  const legacy = createCourse({ api: true, store, total: 1, pages: 'q1', pageKind: 'legacy' });
+  assert.equal(legacy.calls.some(call => call[0] === 'initialize'), false);
+  legacy.finishCourse();
+  assert.deepEqual(legacy.calls.filter(call => call[0] === 'set').slice(-4).map(call => call.slice(1)), [
+    ['cmi.core.score.min', '0'],
+    ['cmi.core.score.max', '100'],
+    ['cmi.core.score.raw', '100'],
+    ['cmi.core.lesson_status', 'completed']
+  ]);
+  assert.match(legacy.completion.textContent, /score \(100%\).*LMS/i);
 });
 
 test('SCORM set failure preserves answers for retry and never commits or finishes', () => {

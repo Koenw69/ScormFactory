@@ -78,6 +78,10 @@
     return QUIZ_RESULT_PREFIX + courseId + ":" + runId + ":" + pageId;
   }
 
+  function getCourseMetadata() {
+    return document.querySelector("[data-scorm-course]") || document.querySelector(".course-page[data-course]");
+  }
+
   function clearCourseQuizResults(storage, courseId) {
     var prefix = QUIZ_RESULT_PREFIX + courseId + ":";
     var keys = [];
@@ -141,7 +145,7 @@
 
   function initializeQuizForms() {
     var forms = document.querySelectorAll("[data-quiz-form]");
-    var coursePage = document.querySelector(".course-page");
+    var coursePage = getCourseMetadata();
     if (!coursePage || Number(coursePage.getAttribute("data-total")) < 1) { return; }
     var storage = getQuizStorage();
     if (!storage) {
@@ -259,8 +263,8 @@
       return;
     }
 
-    var forms = document.querySelectorAll("[data-quiz-form]");
-    var courseId = forms.length ? forms[0].getAttribute("data-course") : "";
+    var coursePage = getCourseMetadata();
+    var courseId = coursePage ? coursePage.getAttribute("data-course") : "";
     var alreadyInitialized = storage.getItem(ACTIVE_KEY) === "true" &&
       storage.getItem(ACTIVE_COURSE_KEY) === courseId;
     if (alreadyInitialized) {
@@ -287,7 +291,7 @@
 
     apiReady = true;
     window.markCourseComplete = function () {
-      var coursePage = document.querySelector(".course-page");
+      var coursePage = getCourseMetadata();
       var totalQuizPages = coursePage ? Number(coursePage.getAttribute("data-total")) : 0;
       var quizScore = null;
       var quizStorage = null;
