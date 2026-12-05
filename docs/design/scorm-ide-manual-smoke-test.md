@@ -4,6 +4,10 @@ Run this checklist on both Windows and Mac Catalyst using the same sample projec
 folder. Record the app version, OS version, date, and any failures with each run. These checks are pending
 until completed on their respective platforms.
 
+On 2026-12-05 the user reported successful smoke tests for Foundation Hardening Phases 1 and 2, and
+reported Phase 3 smoke-tested and approved. The OS/app version and individual checks were not supplied;
+the boxes below remain open until their specific results are recorded.
+
 ## Setup
 
 - [ ] Build and launch the app on the target platform.
