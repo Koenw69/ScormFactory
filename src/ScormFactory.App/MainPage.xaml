@@ -6,7 +6,7 @@
         <MenuBarItem Text="File">
             <MenuFlyoutItem x:Name="NewProjectMenuItem" Text="New Project" Clicked="OnNewProject" />
             <MenuFlyoutItem x:Name="OpenProjectMenuItem" Text="Open Project..." Clicked="OnOpenProject" />
-            <MenuFlyoutItem x:Name="OpenDocumentMenuItem" Text="Open Document..." Clicked="OnOpenAuthoringDocument" IsEnabled="False" />
+            <MenuFlyoutItem x:Name="OpenDocumentMenuItem" Text="Create Document Draft..." Clicked="OnOpenAuthoringDocument" IsEnabled="False" />
             <MenuFlyoutItem x:Name="SaveMenuItem" Text="Save" Clicked="OnSaveProject" IsEnabled="False" />
             <MenuFlyoutItem x:Name="SaveAsMenuItem" Text="Save As..." Clicked="OnSaveAsProject" IsEnabled="False" />
             <MenuFlyoutItem x:Name="CloseProjectMenuItem" Text="Close Project" Clicked="OnCloseProject" IsEnabled="False" />
@@ -56,7 +56,7 @@
             <HorizontalStackLayout Padding="12,7" Spacing="8" VerticalOptions="Center">
                 <Button x:Name="NewProjectButton" Text="New Project" Clicked="OnNewProject" />
                 <Button x:Name="OpenProjectButton" AutomationId="OpenProjectButton" Text="Open Project" Clicked="OnOpenProject" />
-                <Button x:Name="OpenDocumentButton" Text="Open Document" Clicked="OnOpenAuthoringDocument" IsVisible="False" />
+                <Button x:Name="OpenDocumentButton" Text="Create Draft" Clicked="OnOpenAuthoringDocument" IsVisible="False" />
                 <Button x:Name="CloseProjectButton" AutomationId="CloseProjectButton" Text="Close Project" Clicked="OnCloseProject" IsEnabled="False" />
                 <Button x:Name="SaveButton" AutomationId="SaveButton" Text="Save" Clicked="OnSaveProject" IsEnabled="False" />
                 <Button x:Name="SaveAsButton" AutomationId="SaveAsButton" Text="Save As..." Clicked="OnSaveAsProject" IsEnabled="False" />
@@ -342,7 +342,7 @@
                         <Grid RowDefinitions="Auto,Auto,*" RowSpacing="4">
                             <Label x:Name="AuthoringExplorerHeading" Text="Template Explorer" Padding="10,8"
                                    FontAttributes="Bold" BackgroundColor="#E8ECF6" />
-                            <Button x:Name="AuthoringOpenDocumentButton" Grid.Row="1" Text="Open File..."
+                            <Button x:Name="AuthoringOpenDocumentButton" Grid.Row="1" Text="Create Draft..."
                                     Clicked="OnOpenAuthoringDocument" Margin="8,4" />
                             <ScrollView Grid.Row="2">
                                 <VerticalStackLayout x:Name="AuthoringDocumentList" Padding="8,4" Spacing="2" />
@@ -361,7 +361,7 @@
                                    FontSize="11" TextColor="#667085" VerticalOptions="Center" />
                         </Grid>
                         <Label x:Name="AuthoringWorkspaceSummary" Grid.Row="1"
-                               Text="Open a text file to edit it in this workspace. Switching workspaces preserves open documents."
+                               Text="Create a draft copy to edit. Switching workspaces preserves open documents."
                                FontSize="11" TextColor="#475467" LineBreakMode="TailTruncation" />
                     </Grid>
                     <Border Grid.Row="1" Padding="10" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
@@ -396,7 +396,12 @@
                                             SemanticProperties.Description="Edit the selected template or component document." />
                                 </Grid>
                                 <Label x:Name="AuthoringDiagnosticsLabel" Grid.Row="1" Text=""
-                                       FontSize="11" TextColor="#B42318" LineBreakMode="WordWrap" />
+                                       FontSize="11" TextColor="#B42318" LineBreakMode="WordWrap"
+                                       SemanticProperties.Hint="Select a diagnostic to move the editor cursor to its location.">
+                                    <Label.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnAuthoringDiagnosticTapped" />
+                                    </Label.GestureRecognizers>
+                                </Label>
                                 <Label x:Name="AuthoringLanguageLabel" Grid.Row="2"
                                        Text="Plain-text editor; syntax coloring is not enabled."
                                        FontSize="10" TextColor="#667085" />

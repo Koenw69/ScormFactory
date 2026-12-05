@@ -5,6 +5,7 @@ namespace ScormFactory.Core;
 
 public sealed class FileTextDocumentSession : TextDocumentSession
 {
+    private readonly SemaphoreSlim _saveGate = new(1, 1);
     private bool _hasUtf8Bom;
 
     internal FileTextDocumentSession(
@@ -49,19 +50,28 @@ public sealed class FileTextDocumentSession : TextDocumentSession
 
     public async Task SaveAsync(CancellationToken cancellationToken = default)
     {
-        var current = await File.ReadAllBytesAsync(FilePath, cancellationToken).ConfigureAwait(false);
-        HasExternalChanges = !string.Equals(Utf8TextFile.Fingerprint(current), SavedFingerprint, StringComparison.Ordinal);
-        if (HasExternalChanges)
-            throw new IOException($"'{FilePath}' changed outside the editor. Reload or compare it before saving.");
+        await _saveGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var savedText = Text;
+            var current = await File.ReadAllBytesAsync(FilePath, cancellationToken).ConfigureAwait(false);
+            HasExternalChanges = !string.Equals(Utf8TextFile.Fingerprint(current), SavedFingerprint, StringComparison.Ordinal);
+            if (HasExternalChanges)
+                throw new IOException($"'{FilePath}' changed outside the editor. Reload or compare it before saving.");
 
-        var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
-        var content = encoding.GetBytes(Text);
-        if (_hasUtf8Bom)
-            content = Encoding.UTF8.Preamble.ToArray().Concat(content).ToArray();
-        await AtomicFile.WriteAsync(FilePath, content, cancellationToken).ConfigureAwait(false);
-        SavedFingerprint = Utf8TextFile.Fingerprint(content);
-        HasExternalChanges = false;
-        MarkSaved();
+            var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+            var content = encoding.GetBytes(savedText);
+            if (_hasUtf8Bom)
+                content = Encoding.UTF8.Preamble.ToArray().Concat(content).ToArray();
+            await AtomicFile.WriteAsync(FilePath, content, cancellationToken).ConfigureAwait(false);
+            SavedFingerprint = Utf8TextFile.Fingerprint(content);
+            HasExternalChanges = false;
+            MarkSavedText(savedText);
+        }
+        finally
+        {
+            _saveGate.Release();
+        }
     }
 }
 
