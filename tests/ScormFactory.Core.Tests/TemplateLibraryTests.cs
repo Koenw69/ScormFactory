@@ -247,6 +247,32 @@ public sealed class TemplateLibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task ReloadCanLoadConfiguredLibraryThatWasUnavailableAtStartup()
+    {
+        var retryRoot = Path.Combine(_root, "becomes-available");
+        using var session = new TemplateLibrarySession();
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => session.LoadValidatedAsync(retryRoot));
+        Assert.Null(session.Library);
+        Assert.Null(session.Root);
+
+        Directory.CreateDirectory(retryRoot);
+        File.WriteAllText(Path.Combine(retryRoot, "library.json"), """
+            {"formatVersion":"1.0","layout":{"id":"basic","version":"1.0.0"},
+             "theme":{"id":"default","version":"1.0.0"},"runtime":{"id":"scorm12","version":"1.0.0"}}
+            """);
+        AddPackageAt(retryRoot, "layout", "basic");
+        AddPackageAt(retryRoot, "theme", "default");
+        AddPackageAt(retryRoot, "runtime", "scorm12");
+        AddPackageAt(retryRoot, "template", "recovered");
+
+        var snapshot = await session.LoadValidatedAsync(retryRoot);
+        Assert.True(snapshot.ScanSucceeded, string.Join("; ", snapshot.Errors));
+        Assert.Equal(Path.GetFullPath(retryRoot), session.Root);
+        Assert.Contains(snapshot.Packages, package => package.Identity.Id == "recovered");
+    }
+
+    [Fact]
     public async Task PathsAndDuplicateKeysAreRejected()
     {
         var directory = AddPackage("template", "unsafe");
@@ -331,9 +357,13 @@ public sealed class TemplateLibraryTests : IDisposable
 
     private static object Dependency(string id) => new { kind = "component", id, version = "1.0.0" };
 
-    private string AddPackage(string kind, string id, string version = "1.0.0", object[]? dependencies = null)
+    private string AddPackage(string kind, string id, string version = "1.0.0", object[]? dependencies = null) =>
+        AddPackageAt(_root, kind, id, version, dependencies);
+
+    private static string AddPackageAt(
+        string root, string kind, string id, string version = "1.0.0", object[]? dependencies = null)
     {
-        var directory = Path.Combine(_root, kind + "s", id, version);
+        var directory = Path.Combine(root, kind + "s", id, version);
         Directory.CreateDirectory(directory);
         object files = kind switch
         {

@@ -5,8 +5,16 @@ public sealed class TemplateLibrarySession : IDisposable
     public TemplateLibrary? Library { get; private set; }
     public string? Root { get; private set; }
 
-    public async Task<TemplateLibrarySnapshot> LoadAsync(
-        string root, CancellationToken cancellationToken = default)
+    public Task<TemplateLibrarySnapshot> LoadAsync(
+        string root, CancellationToken cancellationToken = default) =>
+        LoadCandidateAsync(root, requireUsable: false, cancellationToken);
+
+    public Task<TemplateLibrarySnapshot> LoadValidatedAsync(
+        string root, CancellationToken cancellationToken = default) =>
+        LoadCandidateAsync(root, requireUsable: true, cancellationToken);
+
+    private async Task<TemplateLibrarySnapshot> LoadCandidateAsync(
+        string root, bool requireUsable, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         var fullPath = Path.GetFullPath(root);
@@ -14,6 +22,8 @@ public sealed class TemplateLibrarySession : IDisposable
         try
         {
             var snapshot = await candidate.GetSnapshotAsync(cancellationToken).ConfigureAwait(false);
+            if (requireUsable)
+                EnsureUsable(snapshot);
             Replace(candidate, fullPath);
             candidate = null;
             return snapshot;

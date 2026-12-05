@@ -229,14 +229,30 @@ public partial class MainPage : ContentPage
 
     private async Task ReloadTemplateLibraryAsync()
     {
-        if (_templateLibraryFolder is null)
+        var configuredFolder = _templateLibraryFolder;
+        if (configuredFolder is null)
         {
             SetStatus("No Template Library folder is configured.", isError: true);
             return;
         }
         if (_templateLibrary is null)
         {
-            SetStatus($"No versioned Template Library is available at {_templateLibraryFolder}.", isError: true);
+            try
+            {
+                if (_projectAccess.Available)
+                    await _projectAccess.RestoreAccessAsync(configuredFolder);
+                var folderInfo = await _templates.GetAsync(configuredFolder);
+                if (folderInfo.Error is not null)
+                    throw new IOException(folderInfo.Error);
+                await _templateLibrarySession.LoadValidatedAsync(folderInfo.Folder ?? configuredFolder);
+                RefreshCurrentInspectorView();
+                QueuePreviewRefresh();
+                SetStatus($"Template Library reloaded from: {configuredFolder}");
+            }
+            catch (Exception ex)
+            {
+                SetStatus($"Could not reload the Template Library: {ex.Message}", isError: true);
+            }
             return;
         }
         try
