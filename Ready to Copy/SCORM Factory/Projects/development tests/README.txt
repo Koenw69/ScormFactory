@@ -11,6 +11,7 @@ choose an output folder, and use preview, export, and SCORM ZIP.
 Text Only.json: INF-01.
 Text and Image.json: INF-02 with project-relative media.
 Process Steps.json: INF-14.
+Accordion.json: INT-01 keyboard-accessible expandable sections.
 Legacy Two Page.json: legacy two-page course and navigation.
 
 Back up any existing projects before replacing files. Do not copy these files

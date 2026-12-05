@@ -217,6 +217,8 @@ approved schema, including its `$schema` declaration.
   schema. Component templates use the same helper for their direct dependencies, with the property
   read from their component input object. Exact identity matching prevents templates from invoking
   undeclared packages; returned markup is still subject to complete page output validation.
+  `component_instance` is a page-local sequence number available in component templates for generating
+  unique IDs; combine it with a component-specific prefix and the loop index.
 - Project media references are relative paths rooted at the directory containing the project JSON.
   They must name regular, readable files inside that root after symlink resolution. Reject absolute paths,
   URLs, query/fragment parts, backslashes, `.`/`..` path segments and escapes. Percent characters are

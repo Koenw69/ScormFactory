@@ -1,0 +1,6 @@
+.accordion-section { border: 1px solid var(--accent); margin: .75rem 0; }
+.accordion-section h2 { margin: 0; font-size: 1.1rem; }
+.accordion-trigger { display: block; width: 100%; padding: .8rem; text-align: left; font: inherit; color: var(--text); background: var(--background); border: 0; cursor: pointer; }
+.accordion-trigger:focus-visible { outline: 3px solid #ffb703; outline-offset: -3px; }
+.accordion-panel { padding: .8rem; }
+.accordion-panel p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }

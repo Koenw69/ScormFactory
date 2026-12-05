@@ -241,6 +241,7 @@ internal sealed class VersionedTemplateRenderer
             var prepared = ResolveMediaReferences(input, projectFolder);
             var globals = new ScriptObject();
             globals.SetValue("content", ToScriptContent(prepared, Text(package, "schema")), true);
+            globals.SetValue("component_instance", renderCount[0], true);
             globals.SetValue("component", ComponentFunctions(prepared, package.Dependencies,
                 projectFolder, stack, renderCount), true);
             return RenderTemplate(Text(package, "html"), package, globals);

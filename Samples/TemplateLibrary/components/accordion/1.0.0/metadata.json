@@ -1,0 +1,17 @@
+{
+  "formatVersion": "1.0",
+  "kind": "component",
+  "id": "accordion",
+  "version": "1.0.0",
+  "name": "Accordion sections",
+  "description": "Independently expandable titled sections.",
+  "enabled": true,
+  "files": {
+    "html": "accordion.sbn",
+    "schema": "schema.json",
+    "example": "example.json",
+    "css": ["accordion.css"],
+    "js": ["accordion.js"]
+  },
+  "dependencies": []
+}

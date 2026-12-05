@@ -1,0 +1,2 @@
+<h1>{{ content.title }}</h1>
+{{ component.render "accordion@1.0.0" "sections" }}
