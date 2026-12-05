@@ -1,0 +1,15 @@
+:root { --accent: #1f5fbf; --text: #1d2733; --bg: #f5f7fa; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text); background: var(--bg); line-height: 1.5; }
+.course-page { max-width: 42rem; margin: 2rem auto; padding: 1.5rem; background: #fff; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+.course-title { margin: 0; font-size: .9rem; color: #5a6675; text-transform: uppercase; letter-spacing: .05em; }
+.introduction, .body-text { white-space: pre-wrap; }
+.introduction { font-size: 1.15rem; }
+.page-position { color: #5a6675; font-size: .9rem; }
+.course-nav { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.5rem; }
+.nav-link, .nav-finish { display: inline-block; padding: .6rem 1.2rem; border: 2px solid var(--accent); border-radius: 6px; background: var(--accent); color: #fff; font: inherit; text-decoration: none; cursor: pointer; }
+.nav-previous { background: #fff; color: var(--accent); }
+.nav-link:hover, .nav-finish:hover { filter: brightness(1.1); }
+.nav-link:focus-visible, .nav-finish:focus-visible { outline: 3px solid #ffb703; outline-offset: 2px; }
+.completion-status { margin-top: 1rem; padding: .75rem 1rem; border-left: 4px solid var(--accent); background: #eef3fb; }
+@media (max-width: 600px) { .course-page { margin: 0; border-radius: 0; } .course-nav > * { flex: 1 1 100%; text-align: center; } }

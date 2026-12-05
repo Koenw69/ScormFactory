@@ -1,0 +1,16 @@
+{
+  "schemaVersion": "1.1",
+  "course": { "title": "Sample course", "identifier": "sample-course", "language": "en" },
+  "pages": [
+    {
+      "id": "welcome",
+      "templateId": "INF-01",
+      "templateVersion": "1.0.0",
+      "content": {
+        "title": "Welcome",
+        "introduction": "Start here.",
+        "body": "Read the introduction before continuing."
+      }
+    }
+  ]
+}

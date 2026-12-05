@@ -1,0 +1,5 @@
+<ol class="process-steps">
+{{ for step in content }}
+  <li><h2>{{ step.title }}</h2><p>{{ step.body }}</p></li>
+{{ end }}
+</ol>

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["title", "body"],
+  "properties": {
+    "title": { "type": "string", "minLength": 1, "pattern": "\\S" },
+    "introduction": { "type": "string", "minLength": 1, "pattern": "\\S" },
+    "body": { "type": "string", "minLength": 1, "pattern": "\\S" }
+  },
+  "additionalProperties": false
+}

@@ -33,7 +33,8 @@ The template folder is set centrally in
 ```
 
 Examples: `Samples/templatesettings.windows.example.json`, `Samples/templatesettings.macos.example.json`.
-The shipped file leaves both empty; the app then shows a clear "not configured" message. Rebuild after editing.
+The shipped Windows setting points to `C:\ScormFactory\Templates`; macOS is empty and reports
+"not configured" until a path is set. Rebuild after editing.
 
 **Install the samples** into that folder:
 
@@ -68,13 +69,13 @@ C:\ScormFactory\Templates\TemplateLibrary\runtimes\
 Existing installations with `library.json` and these directories directly in the configured folder
 continue to work. If both layouts exist, `TemplateLibrary` takes precedence; its configuration and
 packages are not combined with the old files. Back up any customized library before replacing it.
-Open `Samples/sample-inf01-course.json` to preview or export INF-01. The project selects INF-01
+Open the installed `development tests/Text Only.json` to preview or export INF-01. The project selects INF-01
 version `1.0.0` explicitly; `library.json` selects the layout, theme and runtime. Generated files run
 without the Factory or an AI provider.
 
 The [Phase 0 contracts](docs/design/template-engine-phase-0-contracts.md) describe `library.json`,
 package directories, metadata and dependency identities. The IDE discovers packages when this folder
-is configured and shows discovery diagnostics in Template Info when `library.json` exists.
+is configured and shows discovery diagnostics in Template Info when the library is present.
 Changes trigger a debounced reload; callers can also explicitly call `TemplateLibrary.ReloadAsync`.
 `GetSnapshotAsync` rescans from disk and returns an immutable snapshot. Symbolic links within the
 library are currently rejected, including links that point inside the library. Edits to external templates,
@@ -103,8 +104,8 @@ Stylesheets currently cannot contain `url(...)` or `@import`, output references 
 root-level files, and inline scripts/styles are rejected. Schema references must be local fragments.
 Templates and components are trusted presentation code, not a sandbox for untrusted authors.
 
-Open `Samples/sample-inf02-course.json` with its neighboring `Samples/media/` folder to preview the
-responsive text-and-image template. `Samples/sample-inf14-course.json` demonstrates the ordered
+Open the installed `development tests/Text and Image.json` with its neighboring `media/` folder to preview the
+responsive text-and-image template. `development tests/Process Steps.json` demonstrates the ordered
 process-steps template. The component packages and both templates are under `Samples/TemplateLibrary/`.
 
 **macOS (sandbox):** a stored path does not grant access. `Platforms/MacCatalyst/Entitlements.plist` enables
@@ -115,6 +116,32 @@ setting**. If access is missing the app reports it instead of failing silently.
 (That exception is acceptable for direct distribution; the Mac App Store may reject it.)
 
 ## Project files and recent projects
+
+### Ready-to-copy Windows resources and test projects
+
+The `Ready to Copy/SCORM Factory` folder contains the templates, assets and
+example projects for `C:\ScormFactory`, including `Projects\development tests`.
+The separate `Ready to Copy/SCORM Factory Test` folder contains the same example
+JSON projects and media: copy its contents into
+`C:\ScormFactory\Projects\development tests` to restore them.
+The examples use the production template library, not a separate test library.
+These folders do not include the application executable; build or install an
+application version containing this workflow. Its packaged template setting
+must point to `C:\ScormFactory\Templates`.
+
+**Back up existing projects, media, customized templates, and output before
+replacing folders.** Application settings and bookmarks live in the app data
+directory, not in these resources. A project with media must be moved with its
+media files, preserving their relative paths.
+
+Use **New Project**, enter a customer and project name, then select a folder
+named `Projects` (the picker starts at the configured factory's `Projects`
+folder). The app creates or reuses the customer folder and writes a new JSON
+file without overwriting an existing project. Opening a project requires the
+structure `Projects/customer/project.json`; move older projects and their
+media into that structure first. Save As creates a new file in the same customer
+folder, keeping relative media paths valid. Existing projects are not moved
+automatically.
 
 Open a JSON project with **Open Project** instead of pasting it into the app. Projects are validated when
 opened; the selected file is the source of truth for learning content. Recent projects and their last-opened
@@ -148,7 +175,7 @@ Selecting a page opens it in a document tab. Multiple pages can remain open inde
 shows one page fragment at a time; valid edits update the in-memory project, while invalid edits leave the
 last valid page in place and prevent saving. Save checks that the project file has not changed externally
 and writes atomically. Page fragments retain unknown properties; edits cannot change the page ID. Save As
-uses the platform file saver and changes the active project only after the saved file can be reopened.
+creates a new file in the same customer folder and changes the active project only after it can be reopened.
 Unsaved changes are indicated in tabs and the status bar. Closing a dirty document or project, or choosing
 File > Exit, offers Save, Discard or Cancel.
 
@@ -201,7 +228,7 @@ disabled or explicitly marked as planned.
 ## Running the two-page example
 
 1. Install the sample templates and set the template path (above), build and run the app.
-2. Open `Samples/sample-course.json` as a project and click **Choose Output Folder**
+2. Open the installed `development tests/Legacy Two Page.json` and click **Choose Output Folder**
    (must not be the template folder or inside it).
 3. Click **Generate**, then **Create SCORM 1.2 ZIP**. **Open Course** previews the generated HTML; Next/Previous
    move between `index.html` and `summary.html`.

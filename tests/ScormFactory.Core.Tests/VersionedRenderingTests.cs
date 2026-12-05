@@ -39,6 +39,78 @@ public sealed class VersionedRenderingTests : IDisposable
     private string Fixture(string templateId, string file) => File.ReadAllText(Path.Combine(
         _library, "templates", templateId, "1.0.0", file));
 
+    [Fact]
+    public void ReadyToCopyResourcesAndTestProjectsMatchTheirSources()
+    {
+        var resources = Path.Combine(AppContext.BaseDirectory, "Ready to Copy");
+        var samples = Path.Combine(AppContext.BaseDirectory, "Samples");
+        AssertDirectoriesEqual(Path.Combine(samples, "TemplateLibrary"),
+            Path.Combine(resources, "SCORM Factory", "Templates", "TemplateLibrary"));
+        AssertDirectoriesEqual(Path.Combine(samples, "Templates"),
+            Path.Combine(resources, "SCORM Factory", "Templates"), "TemplateLibrary");
+        AssertDirectoriesEqual(Path.Combine(resources, "SCORM Factory Test"),
+            Path.Combine(resources, "SCORM Factory", "Projects", "development tests"));
+    }
+
+    private static void AssertDirectoriesEqual(string expected, string actual, string? excludedDirectory = null)
+    {
+        static string[] Paths(string root, string? excluded) => Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+            .Select(path => Path.GetRelativePath(root, path))
+            .Where(path => excluded is null || !path.StartsWith(excluded + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal).ToArray();
+        var expectedPaths = Paths(expected, null);
+        Assert.Equal(expectedPaths, Paths(actual, excludedDirectory));
+        foreach (var path in expectedPaths)
+            Assert.Equal(File.ReadAllBytes(Path.Combine(expected, path)), File.ReadAllBytes(Path.Combine(actual, path)));
+    }
+
+    [Theory]
+    [InlineData("Text Only.json")]
+    [InlineData("Text and Image.json")]
+    [InlineData("Process Steps.json")]
+    [InlineData("Legacy Two Page.json")]
+    public async Task ReadyToCopyProjectsRenderAndPackageWithSuppliedFactory(string name)
+    {
+        var resources = Path.Combine(AppContext.BaseDirectory, "Ready to Copy");
+        var source = Path.Combine(resources, "SCORM Factory Test");
+        var projects = Path.Combine(_root, "Projects", "development tests");
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var destination = Path.Combine(projects, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(file, destination);
+        }
+        var path = Path.Combine(projects, name);
+        ProjectStore.ValidateLocation(path);
+        var project = await new ProjectStore().OpenAsync(path);
+        var templates = Path.Combine(resources, "SCORM Factory", "Templates");
+        var preview = await new CourseRenderService().RenderAsync(project.Json, templates, projectFolder: project.Folder);
+        var result = await new CourseGenerator().GenerateAsync(project.Json, templates, _output, projectFolder: project.Folder);
+        Assert.True(preview.Success, string.Join("; ", preview.Errors));
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(preview.Pages[0].Html, await File.ReadAllTextAsync(result.IndexPath!));
+        var zip = Path.Combine(_output, "test.zip");
+        Scorm12Packager.CreatePackage(result.VersionFolder!, zip);
+        using var archive = ZipFile.OpenRead(zip);
+        Assert.NotNull(archive.GetEntry("imsmanifest.xml"));
+        if (name == "Text and Image.json")
+            Assert.Contains(archive.Entries, entry => entry.Name.StartsWith("media-", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task NewlyCreatedProjectRendersWithReadyToCopyFactory()
+    {
+        var root = Path.Combine(_root, "Projects");
+        Directory.CreateDirectory(root);
+        var project = await new ProjectStore().CreateAsync(root, "Customer A", "New course");
+        var templates = Path.Combine(AppContext.BaseDirectory, "Ready to Copy", "SCORM Factory", "Templates");
+        var preview = await new CourseRenderService().RenderAsync(project.Json, templates, projectFolder: project.Folder);
+        var result = await new CourseGenerator().GenerateAsync(project.Json, templates, _output, projectFolder: project.Folder);
+        Assert.True(preview.Success, string.Join("; ", preview.Errors));
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        Assert.Equal(preview.Pages[0].Html, await File.ReadAllTextAsync(result.IndexPath!));
+    }
+
     [Theory]
     [InlineData("sample-inf02-course.json")]
     [InlineData("sample-inf14-course.json")]

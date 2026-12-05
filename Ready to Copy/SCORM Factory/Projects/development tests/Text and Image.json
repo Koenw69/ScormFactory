@@ -1,0 +1,20 @@
+{
+  "schemaVersion": "1.1",
+  "course": { "title": "Text and image example", "identifier": "text-image-example", "language": "en" },
+  "pages": [
+    {
+      "id": "workspace",
+      "templateId": "INF-02",
+      "templateVersion": "1.0.0",
+      "content": {
+        "title": "A workspace",
+        "body": "Review the example image alongside this text.",
+        "image": {
+          "src": "media/workspace.png",
+          "alt": "A simple illustrated workspace",
+          "caption": "A locally stored example image."
+        }
+      }
+    }
+  ]
+}

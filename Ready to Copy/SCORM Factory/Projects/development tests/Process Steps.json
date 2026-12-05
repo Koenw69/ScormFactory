@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "1.1",
+  "course": { "title": "Process example", "identifier": "process-example", "language": "en" },
+  "pages": [
+    {
+      "id": "process",
+      "templateId": "INF-14",
+      "templateVersion": "1.0.0",
+      "content": {
+        "title": "A complete process",
+        "introduction": "Follow the steps in order.",
+        "steps": [
+          { "title": "Prepare", "body": "Gather the required materials." },
+          { "title": "Plan", "body": "Choose an approach." },
+          { "title": "Act", "body": "Carry out the work." },
+          { "title": "Review", "body": "Check the result." }
+        ]
+      }
+    }
+  ]
+}

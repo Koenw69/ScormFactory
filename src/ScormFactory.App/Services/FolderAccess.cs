@@ -7,10 +7,21 @@ namespace ScormFactory.App.Services;
 
 public sealed class FolderAccess : IFolderAccess
 {
-    public async Task<string?> PickOutputRootAsync()
+    public Task<string?> PickOutputRootAsync() => PickAsync(null);
+
+    public Task<string?> PickProjectsRootAsync(string initialPath) => PickAsync(initialPath);
+
+    private static async Task<string?> PickAsync(string? initialPath)
     {
-        var result = await FolderPicker.Default.PickAsync(CancellationToken.None);
-        if (!result.IsSuccessful) return null;
+        var result = initialPath is null
+            ? await FolderPicker.Default.PickAsync(CancellationToken.None)
+            : await FolderPicker.Default.PickAsync(initialPath, CancellationToken.None);
+        if (!result.IsSuccessful)
+        {
+            if (result.Exception is not null && result.Exception is not OperationCanceledException)
+                throw result.Exception;
+            return null;
+        }
         var path = result.Folder.Path;
 #if MACCATALYST
         var url = NSUrl.FromFilename(path);

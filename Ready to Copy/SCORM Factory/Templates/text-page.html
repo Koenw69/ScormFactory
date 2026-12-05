@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="{{system.language}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{content.title}} - {{system.courseTitle}}</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="course.js" defer></script>
+</head>
+<body>
+  <main class="course-page">
+    <p class="course-title">{{system.courseTitle}}</p>
+    <h1>{{content.title}}</h1>
+    <p class="introduction">{{content.introduction}}</p>
+    <div class="body-text">{{content.body}}</div>
+    <p class="page-position">{{system.pagePosition}}</p>
+    {{system.navigation}}
+  </main>
+</body>
+</html>

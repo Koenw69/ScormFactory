@@ -4,7 +4,7 @@
              x:Class="ScormFactory.App.MainPage">
     <ContentPage.MenuBarItems>
         <MenuBarItem Text="File">
-            <MenuFlyoutItem Text="New Project" IsEnabled="False" />
+            <MenuFlyoutItem x:Name="NewProjectMenuItem" Text="New Project" Clicked="OnNewProject" />
             <MenuFlyoutItem x:Name="OpenProjectMenuItem" Text="Open Project..." Clicked="OnOpenProject" />
             <MenuFlyoutItem x:Name="SaveMenuItem" Text="Save" Clicked="OnSaveProject" IsEnabled="False" />
             <MenuFlyoutItem x:Name="SaveAsMenuItem" Text="Save As..." Clicked="OnSaveAsProject" IsEnabled="False" />
@@ -50,7 +50,7 @@
     <Grid RowDefinitions="Auto,*,Auto" BackgroundColor="#F3F5FA">
         <ScrollView Grid.Row="0" Orientation="Horizontal" BackgroundColor="White">
             <HorizontalStackLayout Padding="12,7" Spacing="8" VerticalOptions="Center">
-                <Button x:Name="NewProjectButton" Text="New Project" IsEnabled="False" />
+                <Button x:Name="NewProjectButton" Text="New Project" Clicked="OnNewProject" />
                 <Button x:Name="OpenProjectButton" AutomationId="OpenProjectButton" Text="Open Project" Clicked="OnOpenProject" />
                 <Button x:Name="CloseProjectButton" AutomationId="CloseProjectButton" Text="Close Project" Clicked="OnCloseProject" IsEnabled="False" />
                 <Button x:Name="SaveButton" AutomationId="SaveButton" Text="Save" Clicked="OnSaveProject" IsEnabled="False" />
