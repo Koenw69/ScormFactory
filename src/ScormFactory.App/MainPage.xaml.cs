@@ -22,6 +22,9 @@ public partial class MainPage : ContentPage
     private readonly WorkspaceState _workspace = new();
     private readonly IdeWorkspaceState _ideWorkspace = new();
     private readonly DraftDocumentStore _draftDocuments = new();
+    private readonly TemplatePackageDraftStore _templatePackageDrafts =
+        new(Path.Combine(FileSystem.AppDataDirectory, "template-package-drafts"));
+    private readonly List<TemplateExplorerEntry> _templateExplorerEntries = [];
     private readonly TemplateLibrarySession _templateLibrarySession = new();
     private readonly Dictionary<string, Editor> _pageContentEditors = new(StringComparer.Ordinal);
     private CancellationTokenSource? _previewRefreshCancellation;
@@ -49,6 +52,8 @@ public partial class MainPage : ContentPage
     private bool _preferencesReady;
     private bool _windowCloseAuthorized;
     private bool _windowClosePromptInProgress;
+    private TemplateExplorerEntry? _selectedTemplateEntry;
+    private string? _templateExplorerError;
     private TemplateLibrary? _templateLibrary => _templateLibrarySession.Library;
     private string AuthoringDraftRoot => Path.Combine(FileSystem.AppDataDirectory, "authoring-drafts");
 
@@ -176,6 +181,7 @@ public partial class MainPage : ContentPage
     private async void OnTemplateWorkspace(object? sender, EventArgs e)
     {
         SetIdeWorkspace(IdeWorkspace.Template);
+        await RefreshTemplateExplorerAsync();
         await CheckActiveAuthoringDocumentAsync();
     }
 
@@ -224,6 +230,11 @@ public partial class MainPage : ContentPage
 
     private async void OnOpenAuthoringDocument(object? sender, EventArgs e)
     {
+        if (_ideWorkspace.ActiveWorkspace == IdeWorkspace.Template)
+        {
+            await CreateTemplatePackageAsync();
+            return;
+        }
         if (_ideWorkspace.ActiveDocumentWorkspace is not { } documents || _workspace.IsBusy) return;
         try
         {
@@ -249,19 +260,355 @@ public partial class MainPage : ContentPage
         UpdateCommandState();
     }
 
+    private async Task CreateTemplatePackageAsync()
+    {
+        var id = await DisplayPromptAsync("Create template", "Template ID:", "Create", "Cancel",
+            "ASCII letters, digits, hyphens, and underscores");
+        if (id is null) return;
+        var name = await DisplayPromptAsync("Create template", "Template name:", "Next", "Cancel", "Name");
+        if (name is null) return;
+        var description = await DisplayPromptAsync("Create template", "Description:", "Create", "Cancel",
+            "Description");
+        if (description is null) return;
+
+        SetBusy(true);
+        try
+        {
+            var draft = await _templatePackageDrafts.CreateAsync(id, name, description, GetKnownTemplateIdentities());
+            await RefreshTemplateExplorerAsync();
+            SelectTemplateEntry(draft.Identity);
+            SetStatus($"Created disabled template draft {draft.Identity}. It requires validation before activation.");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not create template draft: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async void OnDuplicateTemplate(object? sender, EventArgs e)
+    {
+        var selected = _selectedTemplateEntry;
+        if (selected is null || !selected.IsValid) return;
+        var id = await DisplayPromptAsync("Duplicate template", "New template ID:", "Duplicate", "Cancel",
+            selected.Identity.Id + "-copy");
+        if (id is null) return;
+
+        SetBusy(true);
+        try
+        {
+            var draft = await _templatePackageDrafts.DuplicateAsync(selected.Directory, selected.Identity,
+                id, "1.0.0", GetKnownTemplateIdentities());
+            await RefreshTemplateExplorerAsync();
+            SelectTemplateEntry(draft.Identity);
+            SetStatus($"Created disabled template draft {draft.Identity}.");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not duplicate template: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async void OnNewTemplateVersion(object? sender, EventArgs e)
+    {
+        var selected = _selectedTemplateEntry;
+        if (selected is null || !selected.IsValid) return;
+        var version = await DisplayPromptAsync("Create template version", "New exact version:", "Create", "Cancel",
+            GetNextPatchVersion(selected.Identity.Version));
+        if (version is null) return;
+
+        SetBusy(true);
+        try
+        {
+            var draft = await _templatePackageDrafts.CreateVersionAsync(selected.Directory, selected.Identity,
+                version, GetKnownTemplateIdentities());
+            await RefreshTemplateExplorerAsync();
+            SelectTemplateEntry(draft.Identity);
+            SetStatus($"Created disabled template draft {draft.Identity}.");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not create template version: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async void OnImportTemplate(object? sender, EventArgs e)
+    {
+        try
+        {
+            var file = await FilePicker.Default.PickAsync(new PickOptions { PickerTitle = "Import template package ZIP" });
+            if (file is null) return;
+            if (!string.Equals(Path.GetExtension(file.FileName), ".zip", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Choose a .zip template package.");
+            if (string.IsNullOrWhiteSpace(file.FullPath))
+                throw new IOException("The selected archive does not have a local path.");
+            var confirmed = await DisplayAlert("Import executable package?",
+                "The archive may contain executable HTML and JavaScript. It will be imported as a disabled draft and will not change the active library.",
+                "Import as disabled draft", "Cancel");
+            if (!confirmed) return;
+
+            SetBusy(true);
+            await _projectAccess.RememberAccessAsync(file.FullPath);
+            var draft = await _templatePackageDrafts.ImportAsync(file.FullPath, GetKnownTemplateIdentities());
+            await RefreshTemplateExplorerAsync();
+            SelectTemplateEntry(draft.Identity);
+            SetStatus($"Imported {draft.Identity} as a disabled draft. Imported validation evidence was discarded.");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not import template package: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async void OnExportTemplate(object? sender, EventArgs e)
+    {
+        var selected = _selectedTemplateEntry;
+        if (selected is null || !selected.IsValid) return;
+        string? temporaryPath = null;
+        SetBusy(true);
+        try
+        {
+            var folder = await _folders.PickOutputRootAsync();
+            if (folder is null) return;
+            await _projectAccess.RememberAccessAsync(folder);
+            var target = Path.Combine(folder, $"{selected.Identity.Id}-{selected.Identity.Version}.zip");
+            var overwrite = File.Exists(target);
+            if (overwrite && !await DisplayAlert("Replace existing archive?",
+                    $"The file already exists:{Environment.NewLine}{target}", "Replace", "Cancel"))
+                return;
+
+            temporaryPath = Path.Combine(folder, $".scormfactory-{Guid.NewGuid():N}.tmp");
+            await using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                await _templatePackageDrafts.ExportAsync(selected.Directory, stream);
+            File.Move(temporaryPath, target, overwrite);
+            temporaryPath = null;
+            SetStatus($"Exported template package: {target}");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not export template package: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            if (temporaryPath is not null && File.Exists(temporaryPath))
+            {
+                try { File.Delete(temporaryPath); }
+                catch (Exception ex) { SetStatus($"Could not remove temporary export file: {ex.Message}", isError: true); }
+            }
+            SetBusy(false);
+        }
+    }
+
+    private async void OnOpenTemplateFolder(object? sender, EventArgs e)
+    {
+        if (_selectedTemplateEntry is not { } selected) return;
+        var error = await _opener.OpenFolderAsync(selected.Directory);
+        if (error is not null) SetStatus(error, isError: true);
+    }
+
+    private void OnTemplateExplorerSearchChanged(object? sender, TextChangedEventArgs e) =>
+        RenderTemplateExplorer();
+
+    private void OnTemplateExplorerFilterChanged(object? sender, EventArgs e) =>
+        RenderTemplateExplorer();
+
+    private async Task RefreshTemplateExplorerAsync()
+    {
+        _templateExplorerError = null;
+        _templateExplorerEntries.Clear();
+        try
+        {
+            if (_templateLibrary is null)
+            {
+                _templateExplorerError = _templateLibraryFolder is null
+                    ? "No Template Library is configured."
+                    : "The configured Template Library is not available.";
+            }
+            else
+            {
+                var snapshot = await _templateLibrary.GetSnapshotAsync();
+                if (!snapshot.ScanSucceeded)
+                    _templateExplorerError = string.Join(Environment.NewLine, snapshot.Errors);
+                else
+                {
+                    var validation = (await _templateLibrary.GetValidationResultsAsync())
+                        .ToDictionary(result => result.Identity.ToString(), StringComparer.OrdinalIgnoreCase);
+                    foreach (var package in snapshot.Packages.Where(package =>
+                                 package.Identity.Kind == "template"))
+                    {
+                        validation.TryGetValue(package.Identity.ToString(), out var result);
+                        var status = result?.Eligible == true
+                            ? "Validation passed"
+                            : !package.MetadataValid
+                                ? "Validation failed"
+                                : !package.Enabled || result?.Errors.Any(error =>
+                                    error.Contains("evidence", StringComparison.OrdinalIgnoreCase) ||
+                                    error.Contains("stale", StringComparison.OrdinalIgnoreCase)) == true
+                                    ? "Validation required"
+                                    : "Validation failed";
+                        _templateExplorerEntries.Add(new TemplateExplorerEntry(
+                            package.Identity, package.Directory, package.Name, package.Description,
+                            package.Enabled, GetTemplateCategory(package.Identity.Id), status,
+                            IsDraft: false, IsValid: package.MetadataValid));
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _templateExplorerError = $"Template discovery failed: {ex.Message}";
+        }
+
+        try
+        {
+            foreach (var draft in _templatePackageDrafts.GetDrafts())
+                _templateExplorerEntries.Add(new TemplateExplorerEntry(
+                    draft.Identity, draft.Directory, draft.Name, draft.Description,
+                    false, GetTemplateCategory(draft.Identity.Id),
+                    draft.IsValid ? "Validation required" : "Validation failed",
+                    true, draft.IsValid));
+        }
+        catch (Exception ex)
+        {
+            _templateExplorerError = string.IsNullOrEmpty(_templateExplorerError)
+                ? $"Could not read template drafts: {ex.Message}"
+                : $"{_templateExplorerError}{Environment.NewLine}Could not read template drafts: {ex.Message}";
+        }
+
+        RenderTemplateExplorer();
+    }
+
+    private void RenderTemplateExplorer()
+    {
+        if (_ideWorkspace.ActiveWorkspace != IdeWorkspace.Template) return;
+        AuthoringDocumentList.Children.Clear();
+        var query = TemplateExplorerSearch.Text?.Trim();
+        var filter = TemplateExplorerFilter.SelectedItem?.ToString() ?? "All";
+        var entries = _templateExplorerEntries
+            .Where(entry => string.IsNullOrWhiteSpace(query) ||
+                            $"{entry.Identity.Id} {entry.Identity.Version} {entry.Name} {entry.Description} {entry.Category}"
+                                .Contains(query, StringComparison.OrdinalIgnoreCase))
+            .Where(entry => filter switch
+            {
+                "Enabled" => entry.Enabled,
+                "Disabled" => !entry.Enabled,
+                "Validation passed" => entry.ValidationStatus == "Validation passed",
+                "Validation required" => entry.ValidationStatus == "Validation required",
+                "Validation failed" => entry.ValidationStatus == "Validation failed",
+                _ => true
+            })
+            .OrderBy(entry => entry.Identity.Id, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(entry => entry.Identity.Version, StringComparer.Ordinal)
+            .ThenBy(entry => entry.IsDraft)
+            .ToArray();
+
+        foreach (var entry in entries)
+        {
+            var selected = _selectedTemplateEntry is not null &&
+                           string.Equals(_selectedTemplateEntry.Identity.ToString(), entry.Identity.ToString(),
+                               StringComparison.OrdinalIgnoreCase) &&
+                           _selectedTemplateEntry.IsDraft == entry.IsDraft;
+            var button = new Button
+            {
+                Text = $"{entry.Name}  [{entry.Identity.Id} / {entry.Identity.Version}]{Environment.NewLine}" +
+                       $"{entry.Category} • {(entry.Enabled ? "Enabled" : "Disabled")} • {entry.ValidationStatus}" +
+                       (entry.IsDraft ? " • Draft" : "") + Environment.NewLine + entry.Description,
+                FontSize = 10,
+                Padding = new Thickness(7, 5),
+                HorizontalOptions = LayoutOptions.Fill,
+                HorizontalTextAlignment = TextAlignment.Start,
+                BackgroundColor = selected ? Color.FromArgb("#D7E5FF") : Colors.Transparent,
+                Command = new Command(() => SelectTemplateEntry(entry))
+            };
+            AuthoringDocumentList.Children.Add(button);
+        }
+
+        TemplateExplorerStatus.Text = _templateExplorerError is not null
+            ? _templateExplorerError
+            : $"{entries.Length} package(s) shown. Category is inferred from the ID prefix; format 1.0 has no category field.";
+        var selection = _selectedTemplateEntry;
+        var selectedAvailable = selection is not null && Directory.Exists(selection.Directory);
+        TemplateDuplicateButton.IsEnabled = selectedAvailable && selection!.IsValid && !_workspace.IsBusy;
+        TemplateNewVersionButton.IsEnabled = selectedAvailable && selection!.IsValid && !_workspace.IsBusy;
+        TemplateExportButton.IsEnabled = selectedAvailable && selection!.IsValid && !_workspace.IsBusy;
+        TemplateOpenFolderButton.IsEnabled = selectedAvailable && !_workspace.IsBusy;
+        TemplateImportButton.IsEnabled = !_workspace.IsBusy;
+        AuthoringOpenDocumentButton.IsEnabled = !_workspace.IsBusy;
+    }
+
+    private void SelectTemplateEntry(TemplateExplorerEntry entry)
+    {
+        _selectedTemplateEntry = entry;
+        RenderTemplateExplorer();
+    }
+
+    private void SelectTemplateEntry(TemplatePackageIdentity identity)
+    {
+        _selectedTemplateEntry = _templateExplorerEntries.FirstOrDefault(entry =>
+            string.Equals(entry.Identity.ToString(), identity.ToString(), StringComparison.OrdinalIgnoreCase));
+        RenderTemplateExplorer();
+    }
+
+    private IEnumerable<TemplatePackageIdentity> GetKnownTemplateIdentities() =>
+        _templateExplorerEntries.Select(entry => entry.Identity).ToArray();
+
+    private static string GetTemplateCategory(string id) =>
+        id.Split('-', 2)[0].ToUpperInvariant() switch
+        {
+            "INF" => "Informational",
+            "INT" => "Interactive",
+            "QUIZ" => "Assessment",
+            _ => "Uncategorized"
+        };
+
+    private static string GetNextPatchVersion(string version)
+    {
+        var parts = version.Split('.');
+        return parts.Length == 3 && int.TryParse(parts[2], out var patch)
+            ? $"{parts[0]}.{parts[1]}.{patch + 1}"
+            : "1.0.1";
+    }
+
+    private sealed record TemplateExplorerEntry(
+        TemplatePackageIdentity Identity,
+        string Directory,
+        string Name,
+        string Description,
+        bool Enabled,
+        string Category,
+        string ValidationStatus,
+        bool IsDraft,
+        bool IsValid);
+
     private void RenderAuthoringWorkspace(bool reloadEditor = true)
     {
         var isTemplate = _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template;
         var documents = _ideWorkspace.ActiveDocumentWorkspace;
         AuthoringExplorerHeading.Text = isTemplate ? "Template Explorer" : "Component Explorer";
         AuthoringWorkspaceTitle.Text = isTemplate ? "Template Designer" : "Component Designer";
+        AuthoringOpenDocumentButton.Text = isTemplate ? "Create Template..." : "Create Draft...";
         AuthoringWorkspaceSummary.Text = isTemplate
-            ? "Open a file to create a draft copy. Template package management is planned for Phase 2."
+            ? "Templates are discovered from the active library; package operations create disabled drafts."
             : "Open a file to create a draft copy. Component package management is planned for Phase 4.";
 
-        AuthoringDocumentList.Children.Clear();
+        if (!isTemplate) AuthoringDocumentList.Children.Clear();
         AuthoringDocumentTabs.Children.Clear();
-        if (documents is not null)
+        if (!isTemplate && documents is not null)
         {
             foreach (var document in documents.Documents)
             {
@@ -320,6 +667,7 @@ public partial class MainPage : ContentPage
                 AuthoringDocumentTabs.Children.Add(tab);
             }
         }
+        if (isTemplate) RenderTemplateExplorer();
 
         var active = documents?.ActiveDocument;
         if (active is not null)
@@ -337,7 +685,7 @@ public partial class MainPage : ContentPage
             : $"{(active.IsDirty ? "Unsaved" : "Saved")} — {active.Language}";
         AuthoringWorkspaceSummary.Text = active is not null ? $"Draft: {active.Id}" :
             (isTemplate
-                ? "Open a file to create a draft copy. Template package management is planned for Phase 2."
+                ? "Templates are discovered from the active library; package operations create disabled drafts."
                 : "Open a file to create a draft copy. Component package management is planned for Phase 4.");
         AuthoringDocumentEditor.IsEnabled = active is not null && !_workspace.IsBusy;
         AuthoringSearchEntry.IsEnabled = active is not null && !_workspace.IsBusy;
@@ -2242,6 +2590,13 @@ public partial class MainPage : ContentPage
         AuthoringRedoButton.IsEnabled = canEditAuthoring && authoringDocument!.CanRedo;
         OpenDocumentMenuItem.IsEnabled = OpenDocumentButton.IsEnabled =
             AuthoringOpenDocumentButton.IsEnabled = !isCourseWorkspace && !_workspace.IsBusy;
+        var selectedTemplate = _selectedTemplateEntry;
+        var templateSelection = _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template &&
+                                selectedTemplate is not null && Directory.Exists(selectedTemplate.Directory);
+        TemplateDuplicateButton.IsEnabled = TemplateNewVersionButton.IsEnabled =
+            TemplateExportButton.IsEnabled = templateSelection && selectedTemplate!.IsValid && !_workspace.IsBusy;
+        TemplateOpenFolderButton.IsEnabled = templateSelection && !_workspace.IsBusy;
+        TemplateImportButton.IsEnabled = _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template && !_workspace.IsBusy;
         CourseWorkspaceButton.IsEnabled = TemplateWorkspaceButton.IsEnabled =
             ComponentWorkspaceButton.IsEnabled = !_workspace.IsBusy;
         var canGenerate = isCourseWorkspace && hasProject &&

@@ -61,6 +61,26 @@ attributed to a specific run.
 - [ ] Verify keyboard, clipboard, line numbers and large-file behavior of the current native editor.
       The CodeMirror Windows WebView prototype and its offline/accessibility checks remain outstanding.
 
+## Template Explorer and package management
+
+- [ ] Search and filter the Template Explorer; confirm exact versions, enablement, category, and
+      validation status are shown. Confirm unknown ID prefixes are labeled Uncategorized.
+- [ ] Create a template draft and verify its metadata is strict format 1.0, it is disabled, and the
+      active library remains unchanged.
+- [ ] Duplicate a discovered template and create a new exact version; confirm both drafts are isolated,
+      new identities do not collide, and source package files are unchanged.
+- [ ] Import a compatible package ZIP; confirm executable-content confirmation, disabled draft status,
+      and removal of imported `validation.json`. Cancel the confirmation and verify no draft is created.
+- [ ] Import archives with traversal paths, symbolic links, duplicate paths, unsupported package
+      metadata, excessive entry counts, and oversized files; confirm the import fails and no partial
+      draft or active-library change remains.
+- [ ] Export a package, import that archive into a separate draft area, and confirm the single
+      `package/` wrapper and package files are preserved. Confirm validation evidence is not exported.
+- [ ] Open active and draft package folders and confirm the operating-system file explorer opens the
+      selected location. Confirm export cancellation and overwrite confirmation work as expected.
+- [ ] Confirm activation and enablement are not implicit in import or draft creation; package
+      publication and library reload are covered in the later publication phase.
+
 ## Preview, validation, generation and packaging
 
 - [ ] Refresh the embedded preview and try Desktop, Tablet, and Mobile viewport widths and each zoom level.
