@@ -809,6 +809,47 @@ public sealed class VersionedRenderingTests : IDisposable
     }
 
     [Fact]
+    public async Task AvenirReplyThemeCanBeSelectedWithoutChangingTheDefault()
+    {
+        var renderer = new CourseRenderService();
+        var json = Project(Fixture("examples/minimal.json"));
+        var defaultResult = await renderer.RenderAsync(json, _library);
+        Assert.True(defaultResult.Success, string.Join("; ", defaultResult.Errors));
+        var defaultCss = defaultResult.Assets["theme.css"];
+
+        var themeSource = Path.Combine(AppContext.BaseDirectory, "Samples", "ThemePackages", "avenir-reply", "0.1.0");
+        var themeDirectory = Path.Combine(_library, "themes", "avenir-reply", "0.1.0");
+        Directory.CreateDirectory(themeDirectory);
+        foreach (var file in Directory.EnumerateFiles(themeSource))
+            File.Copy(file, Path.Combine(themeDirectory, Path.GetFileName(file)));
+
+        var themeMetadataPath = Path.Combine(themeDirectory, "metadata.json");
+        var themeMetadata = JsonNode.Parse(await File.ReadAllTextAsync(themeMetadataPath))!.AsObject();
+        Assert.False(themeMetadata["enabled"]!.GetValue<bool>());
+        themeMetadata["enabled"] = true;
+        await File.WriteAllTextAsync(themeMetadataPath, themeMetadata.ToJsonString());
+
+        var libraryConfigPath = Path.Combine(_library, "library.json");
+        var libraryConfig = JsonNode.Parse(await File.ReadAllTextAsync(libraryConfigPath))!.AsObject();
+        libraryConfig["theme"]!["id"] = "avenir-reply";
+        libraryConfig["theme"]!["version"] = "0.1.0";
+        await File.WriteAllTextAsync(libraryConfigPath, libraryConfig.ToJsonString());
+
+        var avenirResult = await renderer.RenderAsync(json, _library);
+        Assert.True(avenirResult.Success, string.Join("; ", avenirResult.Errors));
+        Assert.NotEqual(defaultCss, avenirResult.Assets["theme.css"]);
+        Assert.Contains("--ar-color-petrol: #004857;", System.Text.Encoding.UTF8.GetString(avenirResult.Assets["theme.css"]));
+        Assert.Contains("href=\"theme.css\"", avenirResult.Pages[0].Html);
+
+        libraryConfig["theme"]!["id"] = "default";
+        libraryConfig["theme"]!["version"] = "1.0.0";
+        await File.WriteAllTextAsync(libraryConfigPath, libraryConfig.ToJsonString());
+        var restoredDefault = await renderer.RenderAsync(json, _library);
+        Assert.True(restoredDefault.Success, string.Join("; ", restoredDefault.Errors));
+        Assert.Equal(defaultCss, restoredDefault.Assets["theme.css"]);
+    }
+
+    [Fact]
     public async Task LegacyAndVersionedPagesCanShareOneCourse()
     {
         var legacySource = Path.Combine(AppContext.BaseDirectory, "Samples", "Templates");
