@@ -1,0 +1,16 @@
+{
+  "formatVersion": "1.0",
+  "kind": "component",
+  "id": "steps",
+  "version": "1.1.0",
+  "name": "Ordered process steps",
+  "description": "An ordered list of titled text steps with theme-driven spacing.",
+  "enabled": false,
+  "files": {
+    "html": "steps.sbn",
+    "schema": "schema.json",
+    "example": "example.json",
+    "css": ["steps.css", "shared.css"]
+  },
+  "dependencies": []
+}

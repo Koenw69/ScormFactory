@@ -1,0 +1,45 @@
+.accordion-section {
+  margin-block: var(--sf-accordion-gap, 0.75rem);
+  border: 1px solid var(--sf-color-border, var(--accent));
+  border-radius: var(--sf-accordion-radius, 0);
+  background: var(--sf-color-surface, #ffffff);
+}
+
+.accordion-section h2 {
+  margin: 0;
+  font-size: var(--sf-accordion-heading-size, 1.1rem);
+}
+
+.accordion-trigger {
+  display: var(--sf-accordion-trigger-display, block);
+  width: 100%;
+  min-height: var(--sf-accordion-trigger-min-height, auto);
+  justify-content: var(--sf-accordion-trigger-justify, initial);
+  gap: var(--sf-accordion-trigger-gap, normal);
+  padding: var(--sf-accordion-padding, 0.8rem);
+  border: 0;
+  background: var(--sf-color-surface-subtle, var(--background));
+  color: var(--sf-color-foreground, var(--text));
+  font: inherit;
+  text-align: var(--sf-accordion-text-align, left);
+  cursor: pointer;
+}
+
+.accordion-trigger[aria-expanded="true"] {
+  background: var(--sf-accordion-expanded-background, var(--sf-color-surface, #ffffff));
+}
+
+.accordion-trigger:focus-visible {
+  outline: 3px solid var(--sf-color-focus, #ffb703);
+  outline-offset: var(--sf-focus-offset, -3px);
+}
+
+.accordion-panel {
+  padding: var(--sf-accordion-padding, 0.8rem);
+}
+
+.accordion-panel p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

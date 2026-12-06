@@ -1,0 +1,12 @@
+.process-steps {
+  padding-inline-start: var(--sf-step-indent, 1.5rem);
+}
+
+.process-steps li {
+  padding-inline-start: var(--sf-step-content-indent, 0.35rem);
+  margin-block-end: var(--sf-step-gap, 1.25rem);
+}
+
+.process-steps h2 {
+  margin-block: 0 0.35rem;
+}

@@ -1,0 +1,16 @@
+{
+  "formatVersion": "1.0",
+  "kind": "component",
+  "id": "image",
+  "version": "1.1.0",
+  "name": "Image figure",
+  "description": "A responsive image with theme-driven caption and layout styling.",
+  "enabled": false,
+  "files": {
+    "html": "figure.sbn",
+    "schema": "schema.json",
+    "example": "example.json",
+    "css": ["image.css", "shared.css"]
+  },
+  "dependencies": []
+}

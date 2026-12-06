@@ -44,6 +44,16 @@ public sealed class VersionedRenderingTests : IDisposable
     private string Fixture(string templateId, string file) => File.ReadAllText(Path.Combine(
         _library, "templates", templateId, "1.0.0", file));
 
+    private static void CopyDirectory(string source, string destination)
+    {
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(destination, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
+    }
+
     [Fact]
     public async Task ComponentPreviewRendersUnsavedMarkupAndResourcesWithoutChangingLibrary()
     {
@@ -847,6 +857,89 @@ public sealed class VersionedRenderingTests : IDisposable
         var restoredDefault = await renderer.RenderAsync(json, _library);
         Assert.True(restoredDefault.Success, string.Join("; ", restoredDefault.Errors));
         Assert.Equal(defaultCss, restoredDefault.Assets["theme.css"]);
+    }
+
+    [Fact]
+    public async Task StagedVisualComponentsInheritAvenirTokensAndKeepTheirExistingVersions()
+    {
+        var themeSource = Path.Combine(AppContext.BaseDirectory, "Samples", "ThemePackages", "avenir-reply", "0.2.0");
+        var themeDirectory = Path.Combine(_library, "themes", "avenir-reply", "0.2.0");
+        CopyDirectory(themeSource, themeDirectory);
+        var themeMetadataPath = Path.Combine(themeDirectory, "metadata.json");
+        var themeMetadata = JsonNode.Parse(await File.ReadAllTextAsync(themeMetadataPath))!.AsObject();
+        themeMetadata["enabled"] = true;
+        await File.WriteAllTextAsync(themeMetadataPath, themeMetadata.ToJsonString());
+
+        var libraryConfigPath = Path.Combine(_library, "library.json");
+        var libraryConfig = JsonNode.Parse(await File.ReadAllTextAsync(libraryConfigPath))!.AsObject();
+        libraryConfig["theme"]!["id"] = "avenir-reply";
+        libraryConfig["theme"]!["version"] = "0.2.0";
+        await File.WriteAllTextAsync(libraryConfigPath, libraryConfig.ToJsonString());
+
+        foreach (var componentId in new[] { "image", "steps", "accordion" })
+        {
+            var componentSource = Path.Combine(AppContext.BaseDirectory, "Samples", "ComponentPackages", componentId, "1.1.0");
+            var componentDirectory = Path.Combine(_library, "components", componentId, "1.1.0");
+            CopyDirectory(componentSource, componentDirectory);
+            var metadataPath = Path.Combine(componentDirectory, "metadata.json");
+            var metadata = JsonNode.Parse(await File.ReadAllTextAsync(metadataPath))!.AsObject();
+            metadata["enabled"] = true;
+            await File.WriteAllTextAsync(metadataPath, metadata.ToJsonString());
+        }
+
+        using var library = new TemplateLibrary(_library);
+        var snapshot = await library.GetSnapshotAsync();
+        Assert.True(snapshot.ScanSucceeded, string.Join("; ", snapshot.Errors));
+        var themePackage = Assert.Single(snapshot.Packages.Where(package =>
+            package.Identity is { Kind: "theme", Id: "avenir-reply", Version: "0.2.0" }));
+        var themeCss = System.Text.Encoding.UTF8.GetString(
+            themePackage.FileContents[themePackage.Files["css"][0]].AsSpan());
+        Assert.DoesNotContain("overflow: clip", themeCss);
+        Assert.Contains(snapshot.Packages, package =>
+            package.Identity is { Kind: "component", Id: "image", Version: "1.0.0" });
+
+        var expectedTokens = new Dictionary<string, (string CssFile, string Token)>
+        {
+            ["image"] = ("image.css", "--sf-image-text-columns"),
+            ["steps"] = ("steps.css", "--sf-step-indent"),
+            ["accordion"] = ("accordion.css", "--sf-color-border")
+        };
+        var previewService = new ComponentAuthoringPreviewService();
+        foreach (var (componentId, expected) in expectedTokens)
+        {
+            var component = Assert.Single(snapshot.Packages.Where(package =>
+                package.Identity is { Kind: "component", Version: "1.1.0" } &&
+                package.Identity.Id == componentId));
+            var existingVersion = Assert.Single(snapshot.Packages.Where(package =>
+                package.Identity is { Kind: "component", Version: "1.0.0" } &&
+                package.Identity.Id == componentId));
+            foreach (var fileRole in new[] { "html", "schema", "example" })
+            {
+                var existingFile = Path.Combine(existingVersion.Directory, existingVersion.Files[fileRole][0]);
+                var newFile = Path.Combine(component.Directory, component.Files[fileRole][0]);
+                Assert.Equal(await File.ReadAllTextAsync(existingFile), await File.ReadAllTextAsync(newFile));
+            }
+            if (existingVersion.Files.TryGetValue("js", out var existingScripts))
+            {
+                var newScripts = component.Files["js"];
+                Assert.Equal(existingScripts.Length, newScripts.Length);
+                for (var index = 0; index < existingScripts.Length; index++)
+                    Assert.Equal(
+                        await File.ReadAllTextAsync(Path.Combine(existingVersion.Directory, existingScripts[index])),
+                        await File.ReadAllTextAsync(Path.Combine(component.Directory, newScripts[index])));
+            }
+            var example = await File.ReadAllTextAsync(Path.Combine(component.Directory, "example.json"));
+            var result = previewService.Render(snapshot, component.Directory, component.Identity,
+                new Dictionary<string, string>(), example);
+
+            Assert.True(result.Success, string.Join("; ", result.Diagnostics));
+            Assert.Contains("theme.css", result.Assets.Keys);
+            Assert.Contains(expected.CssFile, result.Assets.Keys);
+            Assert.Contains(expected.Token,
+                System.Text.Encoding.UTF8.GetString(result.Assets[expected.CssFile]));
+            Assert.Contains("--sf-color-muted: var(--ar-color-muted);",
+                System.Text.Encoding.UTF8.GetString(result.Assets["theme.css"]));
+        }
     }
 
     [Fact]

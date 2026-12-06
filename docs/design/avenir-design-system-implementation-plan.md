@@ -2,9 +2,9 @@
 
 ## Status and approval boundary
 
-**Status: approved on 2026-12-06; Phase 1 is in progress.** This document records the Phase 0 plan.
-Implementation work is delivered in separate pull requests, with each subsequent phase starting only
-after the preceding phase is reviewed and approved.
+**Status: approved on 2026-12-06; Phase 2 is in progress.** This document records the Phase 0 plan.
+Implementation work is delivered in separate pull requests. Phase 2 is explicitly authorized while the
+Phase 1 pull request is open and will depend on it; later phases remain gated on review and approval.
 
 The design system and supplied tokens are **version 0.1 draft**. Passing technical checks does not
 constitute brand approval, licensing approval, LMS acceptance, or production approval.
@@ -131,11 +131,16 @@ theme still renders, and selecting either theme changes only the intended presen
 ### Phase 2 — Shared visual components
 
 Audit existing image, steps, and accordion component packages against the tokens and accessibility
-requirements. Reuse them; create no new component without a concrete need. Version any changed component
-and preserve exact dependency pins.
+requirements. Keep package version `1.0.0` immutable. Stage any needed visual revisions as disabled
+`1.1.0` packages under `Samples/ComponentPackages/`, using shared semantic `--sf-*` CSS properties
+with readable fallbacks so components inherit selected-theme values without requiring an Avenir-only
+dependency. Add those shared tokens in a new draft `avenir-reply@0.2.0`; keep `0.1.0` immutable.
+Avoid clipping keyboard focus at rounded component edges. Reuse the current component markup and
+JavaScript; create no new component without a concrete need. Preserve exact dependency pins.
 
 **Acceptance:** component schemas/examples and dependency resolution remain valid; responsive,
-keyboard, focus, optional-media, and interaction behavior is retained.
+keyboard, focus, optional-media, and interaction behavior is retained. Isolated previews exercise the
+new versions with the Avenir theme while the default library and existing packages remain unchanged.
 
 ### Phase 3 — Five reference templates
 
