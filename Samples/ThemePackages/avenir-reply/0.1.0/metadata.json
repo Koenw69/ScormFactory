@@ -1,0 +1,13 @@
+{
+  "formatVersion": "1.0",
+  "kind": "theme",
+  "id": "avenir-reply",
+  "version": "0.1.0",
+  "name": "Avenir Reply",
+  "description": "Draft digital learning theme, version 0.1; brand values and visual approval are pending.",
+  "enabled": false,
+  "files": {
+    "css": ["theme.css"]
+  },
+  "dependencies": []
+}
