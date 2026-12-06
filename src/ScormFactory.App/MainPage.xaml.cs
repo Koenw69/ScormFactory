@@ -1134,12 +1134,12 @@ public partial class MainPage : ContentPage
             ValidateAuthoringDocumentPath(fileDocument.FilePath);
             if (await fileDocument.CheckForExternalChangesAsync())
             {
-                var choice = await DisplayActionSheet(
+                var choice = await DisplayActionSheetAsync(
                     $"'{Path.GetFileName(fileDocument.FilePath)}' changed outside the editor.",
                     "Cancel", null, "Reload", "Compare", "Keep Editing");
                 if (choice == "Reload")
                 {
-                    if (!await DisplayAlert(
+                    if (!await DisplayAlertAsync(
                             "Discard editor changes?",
                             $"Reloading {Path.GetFileName(fileDocument.FilePath)} discards its unsaved editor changes.",
                             "Discard and Reload", "Cancel"))
@@ -1154,7 +1154,7 @@ public partial class MainPage : ContentPage
                 if (choice == "Compare")
                 {
                     var diskText = await fileDocument.ReadExternalTextAsync();
-                    await DisplayAlert(
+                    await DisplayAlertAsync(
                         "Compare external changes",
                         $"EDITOR BUFFER{Environment.NewLine}{fileDocument.Text}" +
                         $"{Environment.NewLine}{Environment.NewLine}CURRENT FILE{Environment.NewLine}{diskText}",
@@ -1196,7 +1196,7 @@ public partial class MainPage : ContentPage
             document.IsDirty,
             async () =>
             {
-                var choice = await DisplayActionSheet(
+                var choice = await DisplayActionSheetAsync(
                     $"Save changes to {Path.GetFileName(document.Id)} before closing?",
                     "Cancel", null, "Save", "Discard");
                 return choice switch
@@ -1239,7 +1239,7 @@ public partial class MainPage : ContentPage
 
     private async void OnApplicationSettings(object? sender, EventArgs e)
     {
-        var choice = await DisplayActionSheet(
+        var choice = await DisplayActionSheetAsync(
             $"Template Library location:{Environment.NewLine}{_templateLibraryFolder ?? "(not configured)"}",
             "Close", null, "Choose Template Library Folder...", "Reload Template Library");
         if (choice == "Choose Template Library Folder...")
@@ -1741,7 +1741,7 @@ public partial class MainPage : ContentPage
 
     private async Task<UnsavedChangesChoice> ChooseUnsavedChangesAsync(string message)
     {
-        var choice = await DisplayActionSheet(message, "Cancel", null, "Save", "Discard");
+        var choice = await DisplayActionSheetAsync(message, "Cancel", null, "Save", "Discard");
         return choice switch
         {
             "Save" => UnsavedChangesChoice.Save,
@@ -3324,7 +3324,7 @@ public partial class MainPage : ContentPage
     }
 
     private async void OnAbout(object? sender, EventArgs e) =>
-        await DisplayAlert("About SCORM Factory", $"SCORM Factory v{App.DisplayVersion}", "OK");
+        await DisplayAlertAsync("About SCORM Factory", $"SCORM Factory v{App.DisplayVersion}", "OK");
 
     private async void OnExit(object? sender, EventArgs e)
     {

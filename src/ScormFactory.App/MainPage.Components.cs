@@ -92,7 +92,7 @@ public partial class MainPage
                      .OrderBy(entry => entry.Identity.Id, StringComparer.OrdinalIgnoreCase)
                      .ThenBy(entry => entry.Identity.Version, StringComparer.Ordinal))
         {
-            var selected = ReferenceEquals(entry, _selectedComponent);
+            var isSelected = ReferenceEquals(entry, _selectedComponent);
             ComponentList.Children.Add(new Button
             {
                 Text = $"{entry.Name} [{entry.Identity.Id} / {entry.Identity.Version}]" +
@@ -100,7 +100,7 @@ public partial class MainPage
                 FontSize = 10,
                 Padding = new Thickness(7, 5),
                 HorizontalOptions = LayoutOptions.Fill,
-                BackgroundColor = selected ? Color.FromArgb("#D7E5FF") : Colors.Transparent,
+                BackgroundColor = isSelected ? Color.FromArgb("#D7E5FF") : Colors.Transparent,
                 Command = new Command(() =>
                 {
                     _selectedComponent = entry;
