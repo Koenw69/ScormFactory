@@ -12,7 +12,7 @@ the boxes below remain open until their specific results are recorded.
 
 - [ ] Build and launch the app on the target platform.
 - [ ] Confirm the window title and **Help > About SCORM Factory** show the version from
-      `ApplicationDisplayVersion` (currently `1.0.4`).
+      `ApplicationDisplayVersion` (currently `1.0.5`).
 - [ ] In **Tools > Application Settings**, confirm the current Template Library location is shown; select
       a valid library folder and verify that it loads without restarting.
 - [ ] To cover legacy schema `1.0` projects, keep legacy HTML templates in the selected folder/parent or
@@ -85,6 +85,10 @@ attributed to a specific run.
       declared editable file (metadata, Scriban/HTML, schema, examples, and CSS/JavaScript where declared).
       Select different tabs, edit a file, switch workspaces and return, then confirm the tabs and unsaved
       changes remain. Close a modified tab and check the Save/Discard/Cancel choices.
+- [ ] Open files for one template version, edit a file and select another version. Verify Save and
+      Discard close the old tabs, while Cancel or a failed save keeps the selection and tabs unchanged.
+      Open the new version's files and confirm no tabs from the previous package remain. Repeat for
+      components, and confirm switching between workspaces itself still preserves their documents.
 - [ ] Edit the template markup and schema without saving; confirm the preview uses the editor buffers and
       the active library and course project remain unchanged. Save, close, and reopen the working copy to
       confirm saved draft files persist independently.

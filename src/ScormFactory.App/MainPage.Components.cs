@@ -106,13 +106,7 @@ public partial class MainPage
                 Padding = new Thickness(7, 5),
                 HorizontalOptions = LayoutOptions.Fill,
                 BackgroundColor = isSelected ? Color.FromArgb("#D7E5FF") : Colors.Transparent,
-                Command = new Command(() =>
-                {
-                    _selectedComponent = entry;
-                    RenderComponentExplorer();
-                    UpdateComponentHosts();
-                    QueueComponentPreview();
-                })
+                Command = new Command(async () => await SelectComponentFromExplorerAsync(entry))
             });
         }
         var canUse = _selectedComponent is { IsValid: true } && !_workspace.IsBusy;
@@ -161,6 +155,29 @@ public partial class MainPage
         QueueComponentPreview();
     }
 
+    private async Task SelectComponentFromExplorerAsync(ComponentEntry entry)
+    {
+        if (_workspace.IsBusy || _closingPackageDocuments) return;
+        if (_selectedComponent is { } selected && selected.IsDraft == entry.IsDraft &&
+            string.Equals(selected.Directory, entry.Directory,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            return;
+        if (!await ClosePackageDocumentsAsync(_ideWorkspace.ComponentDocuments)) return;
+        var current = _componentEntries.FirstOrDefault(item =>
+            item.IsDraft == entry.IsDraft && string.Equals(item.Directory, entry.Directory,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+        if (current is null)
+        {
+            SetStatus("The selected component is no longer available.", isError: true);
+            return;
+        }
+        _selectedComponent = current;
+        RenderAuthoringWorkspace();
+        RenderComponentExplorer();
+        UpdateComponentHosts();
+        QueueComponentPreview();
+    }
+
     private void UpdateComponentHosts()
     {
         _updatingComponentHosts = true;
@@ -202,6 +219,7 @@ public partial class MainPage
         if (name is null) return;
         var description = await DisplayPromptAsync("Create component", "Description:", "Create", "Cancel");
         if (description is null) return;
+        if (!await ClosePackageDocumentsAsync(_ideWorkspace.ComponentDocuments)) return;
         await RunComponentOperationAsync(async () =>
         {
             var draft = await _componentDrafts.CreateAsync(id, name, description, KnownComponents());
@@ -214,10 +232,10 @@ public partial class MainPage
     private async void OnDuplicateComponent(object? sender, EventArgs e)
     {
         if (_selectedComponent is not { IsValid: true } selected) return;
-        if (!await ConfirmSavedComponentFilesAsync(selected)) return;
         var id = await DisplayPromptAsync("Duplicate component", "New component ID:", "Duplicate", "Cancel",
             selected.Identity.Id + "-copy");
         if (id is null) return;
+        if (!await ClosePackageDocumentsAsync(_ideWorkspace.ComponentDocuments)) return;
         await RunComponentOperationAsync(async () =>
         {
             var draft = await _componentDrafts.DuplicateAsync(selected.Directory, selected.Identity, id, "1.0.0",
@@ -231,10 +249,10 @@ public partial class MainPage
     private async void OnComponentVersion(object? sender, EventArgs e)
     {
         if (_selectedComponent is not { IsValid: true } selected) return;
-        if (!await ConfirmSavedComponentFilesAsync(selected)) return;
         var version = await DisplayPromptAsync("Create component version", "New exact version:", "Create", "Cancel",
             GetNextPatchVersion(selected.Identity.Version));
         if (version is null) return;
+        if (!await ClosePackageDocumentsAsync(_ideWorkspace.ComponentDocuments)) return;
         await RunComponentOperationAsync(async () =>
         {
             var draft = await _componentDrafts.CreateVersionAsync(selected.Directory, selected.Identity, version,
@@ -262,7 +280,7 @@ public partial class MainPage
 
     private async void OnImportComponent(object? sender, EventArgs e)
     {
-        await RunComponentOperationAsync(async () =>
+        try
         {
             var file = await FilePicker.Default.PickAsync(new PickOptions { PickerTitle = "Import component package ZIP" });
             if (file is null) return;
@@ -272,12 +290,20 @@ public partial class MainPage
             if (!await DisplayAlertAsync("Import executable package?",
                     "The package may contain executable HTML and JavaScript. It will be imported as a disabled draft.",
                     "Import as disabled draft", "Cancel")) return;
-            await _projectAccess.RememberAccessAsync(file.FullPath);
-            var draft = await _componentDrafts.ImportAsync(file.FullPath, KnownComponents());
-            await RefreshComponentExplorerAsync();
-            SelectComponent(draft);
-            SetStatus($"Imported {draft.Identity} as a disabled draft.");
-        });
+            if (!await ClosePackageDocumentsAsync(_ideWorkspace.ComponentDocuments)) return;
+            await RunComponentOperationAsync(async () =>
+            {
+                await _projectAccess.RememberAccessAsync(file.FullPath);
+                var draft = await _componentDrafts.ImportAsync(file.FullPath, KnownComponents());
+                await RefreshComponentExplorerAsync();
+                SelectComponent(draft);
+                SetStatus($"Imported {draft.Identity} as a disabled draft.");
+            });
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Component operation failed: {ex.Message}", isError: true);
+        }
     }
 
     private async void OnExportComponent(object? sender, EventArgs e)
@@ -442,10 +468,7 @@ public partial class MainPage
                 selected.Identity, ComponentWorkingContents(selected));
             await RefreshComponentExplorerAsync();
             await RefreshTemplateExplorerAsync();
-            _selectedComponent = _componentEntries.FirstOrDefault(entry =>
-                !entry.IsDraft && SameComponentIdentity(entry.Identity, selected.Identity));
-            RenderComponentExplorer();
-            SetStatus($"Published {selected.Identity} disabled. Enable it only after reviewing its validation status.");
+            SetStatus($"Published {selected.Identity} disabled. Select its library entry to enable it.");
         });
     }
 

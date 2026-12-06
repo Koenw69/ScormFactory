@@ -61,6 +61,7 @@ public partial class MainPage : ContentPage
     private bool _preferencesReady;
     private bool _windowCloseAuthorized;
     private bool _windowClosePromptInProgress;
+    private bool _closingPackageDocuments;
     private TemplateExplorerEntry? _selectedTemplateEntry;
     private string? _templateExplorerError;
     private TemplateLibrary? _templateLibrary => _templateLibrarySession.Library;
@@ -128,8 +129,7 @@ public partial class MainPage : ContentPage
                 selected.Identity, GetTemplateWorkingContents(selected));
             await RefreshTemplateExplorerAsync();
             await RefreshComponentExplorerAsync();
-            SelectTemplateEntry(selected.Identity, isDraft: false);
-            SetStatus($"Published {selected.Identity} disabled. Enable it only after reviewing its validation status.");
+            SetStatus($"Published {selected.Identity} disabled. Select its library entry to enable it.");
         }
         catch (Exception ex)
         {
@@ -377,10 +377,15 @@ public partial class MainPage : ContentPage
             if (file is null) return;
             if (string.IsNullOrWhiteSpace(file.FullPath))
                 throw new IOException("The selected file does not have a local path.");
+            if (!await ClosePackageDocumentsAsync(documents)) return;
 
             var path = Path.GetFullPath(file.FullPath);
             await _projectAccess.RememberAccessAsync(path);
             var document = await _draftDocuments.CreateAsync(path, AuthoringDraftRoot, ProtectedAuthoringRoots);
+            _selectedComponent = null;
+            RenderComponentExplorer();
+            UpdateComponentHosts();
+            QueueComponentPreview();
             documents.Open(document);
             RenderAuthoringWorkspace();
             SetStatus($"Created draft from {path}. Saves affect only {document.FilePath}.");
@@ -402,6 +407,7 @@ public partial class MainPage : ContentPage
         var description = await DisplayPromptAsync("Create template", "Description:", "Create", "Cancel",
             "Description");
         if (description is null) return;
+        if (!await ClosePackageDocumentsAsync(_ideWorkspace.TemplateDocuments)) return;
 
         SetBusy(true);
         try
@@ -428,6 +434,7 @@ public partial class MainPage : ContentPage
         var id = await DisplayPromptAsync("Duplicate template", "New template ID:", "Duplicate", "Cancel",
             selected.Identity.Id + "-copy");
         if (id is null) return;
+        if (!await ClosePackageDocumentsAsync(_ideWorkspace.TemplateDocuments)) return;
 
         SetBusy(true);
         try
@@ -544,6 +551,7 @@ public partial class MainPage : ContentPage
         var version = await DisplayPromptAsync("Create template version", "New exact version:", "Create", "Cancel",
             GetNextPatchVersion(selected.Identity.Version));
         if (version is null) return;
+        if (!await ClosePackageDocumentsAsync(_ideWorkspace.TemplateDocuments)) return;
 
         SetBusy(true);
         try
@@ -578,6 +586,7 @@ public partial class MainPage : ContentPage
                 "The archive may contain executable HTML and JavaScript. It will be imported as a disabled draft and will not change the active library.",
                 "Import as disabled draft", "Cancel");
             if (!confirmed) return;
+            if (!await ClosePackageDocumentsAsync(_ideWorkspace.TemplateDocuments)) return;
 
             SetBusy(true);
             await _projectAccess.RememberAccessAsync(file.FullPath);
@@ -762,7 +771,7 @@ public partial class MainPage : ContentPage
                 Padding = new Thickness(7, 5),
                 HorizontalOptions = LayoutOptions.Fill,
                 BackgroundColor = selected ? Color.FromArgb("#D7E5FF") : Colors.Transparent,
-                Command = new Command(() => SelectTemplateEntry(entry))
+                Command = new Command(async () => await SelectTemplateFromExplorerAsync(entry))
             };
             AuthoringDocumentList.Children.Add(button);
         }
@@ -796,6 +805,26 @@ public partial class MainPage : ContentPage
         UpdateTemplatePreviewDataOptions();
         if (_ideWorkspace.ActiveWorkspace == IdeWorkspace.Template)
             QueueTemplatePreviewRefresh();
+    }
+
+    private async Task SelectTemplateFromExplorerAsync(TemplateExplorerEntry entry)
+    {
+        if (_workspace.IsBusy || _closingPackageDocuments) return;
+        if (_selectedTemplateEntry is { } selected && selected.IsDraft == entry.IsDraft &&
+            string.Equals(selected.Directory, entry.Directory,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            return;
+        if (!await ClosePackageDocumentsAsync(_ideWorkspace.TemplateDocuments)) return;
+        var current = _templateExplorerEntries.FirstOrDefault(item =>
+            item.IsDraft == entry.IsDraft && string.Equals(item.Directory, entry.Directory,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+        if (current is null)
+        {
+            SetStatus("The selected template is no longer available.", isError: true);
+            return;
+        }
+        SelectTemplateEntry(current);
+        RenderAuthoringWorkspace();
     }
 
     private void SelectTemplateEntry(TemplatePackageIdentity identity, bool? isDraft = null)
@@ -1295,6 +1324,28 @@ public partial class MainPage : ContentPage
         documents.Close(document.Id);
         RenderAuthoringWorkspace();
         RefreshAuthoringPreviewAfterEdit();
+    }
+
+    private async Task<bool> ClosePackageDocumentsAsync(DocumentWorkspaceSession documents)
+    {
+        if (_workspace.IsBusy || _closingPackageDocuments) return false;
+        _closingPackageDocuments = true;
+        try
+        {
+            var closed = await UnsavedChangesGuard.CloseDocumentsAsync(
+                documents,
+                () => ChooseUnsavedChangesAsync(
+                    "The open files have unsaved changes. Save them before switching packages?"),
+                document => document is FileTextDocumentSession file
+                    ? SaveAuthoringDocumentAsync(file)
+                    : Task.FromResult(false));
+            if (closed) RenderAuthoringWorkspace();
+            return closed;
+        }
+        finally
+        {
+            _closingPackageDocuments = false;
+        }
     }
 
     private static string? ResolveLegacyTemplateFolder(string? libraryFolder, string? fallback)
