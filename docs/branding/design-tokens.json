@@ -1,0 +1,36 @@
+{
+  "version": "0.1.0-draft",
+  "colors": {
+    "corporatePetrol": "#004857",
+    "corporatePink": "#E2007C",
+    "elearningPlum": "#361531",
+    "darkPetrol": "#053238",
+    "surface": "#FFFFFF",
+    "text": "#222222",
+    "mutedSurface": "#F5F3F5",
+    "border": "#D8D2D8",
+    "success": "#216E42",
+    "error": "#A52639"
+  },
+  "typography": {
+    "body": "Arial, sans-serif",
+    "heading": "Arial, sans-serif",
+    "bodySize": "1.0625rem",
+    "lineHeight": 1.65
+  },
+  "spacingPx": [
+    4,
+    8,
+    12,
+    16,
+    24,
+    32,
+    48,
+    64
+  ],
+  "radiusPx": {
+    "small": 6,
+    "medium": 12
+  },
+  "status": "Proposed implementation tokens; corporate colors sourced from styleguide, plum from both course exports, other values proposed. Petrol RGB conflict and official gradient pending."
+}

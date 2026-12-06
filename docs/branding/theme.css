@@ -1,0 +1,19 @@
+/* Draft reference CSS; adapt to existing theme contract. */
+:root {
+  --ar-petrol: #004857;
+  --ar-pink: #e2007c;
+  --ar-accent: #361531;
+  --ar-surface: #fff;
+  --ar-text: #222;
+  --ar-muted-surface: #f5f3f5;
+  --ar-border: #d8d2d8;
+  --ar-success: #216e42;
+  --ar-error: #a52639;
+  --ar-font: Arial, sans-serif;
+  --ar-body-size: 1.0625rem;
+  --ar-line-height: 1.65;
+  --ar-radius: 12px;
+  --ar-space: 8px;
+  --ar-content-width: 76rem;
+}
+/* Official gradient intentionally pending verification. */

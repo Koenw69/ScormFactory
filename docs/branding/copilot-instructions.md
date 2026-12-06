@@ -1,0 +1,6 @@
+# Copilot implementation brief
+Read design-system.md, design-tokens.json, theme.css and pedagogical-guidelines.md. Review the current repository authoring guide and actual package contracts. Treat draft values as proposals; flag conflicts and obtain approval before production publication.
+
+First create a plan for a versioned Avenir Reply theme and shared visual components. Do not change project schema, runtime or master layout unnecessarily. Apply the theme to the existing five templates (INF-01, INF-02, INF-14, INT-01, QUIZ-01) as the initial visual pilot. Reuse shared components, keep generic templates customer-neutral and use exact versions. Do not import third-party course code or unlicensed fonts. Use only approved assets. Keep new packages disabled until required validation and human approval.
+
+Produce screenshots for each pilot template at desktop, tablet and mobile widths, plus interaction states, focus, feedback, long content and missing optional media. Run existing fixtures, Core and JavaScript tests, accessibility checks and SCORM export smoke tests. Report actual results and outstanding manual LMS tests. Request brand and pedagogy review; do not self-certify. After approval, implement further templates in small batches using the same design system. Do not implement AI integration or additional designers in this task.
