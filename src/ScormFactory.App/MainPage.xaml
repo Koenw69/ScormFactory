@@ -384,6 +384,32 @@
                 </Border>
             </Grid>
 
+        <Grid x:Name="ComponentExplorer" Grid.Column="1" Padding="8" IsVisible="False">
+            <Border Padding="0" Stroke="#D4D9E5" StrokeThickness="1" BackgroundColor="White">
+                <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="4">
+                    <Label Text="Component Explorer" Padding="10,8" FontAttributes="Bold" BackgroundColor="#E8ECF6" />
+                    <SearchBar x:Name="ComponentSearch" Grid.Row="1" Placeholder="Search components"
+                               TextChanged="OnComponentSearchChanged" />
+                    <Grid Grid.Row="2" Padding="6,2" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto"
+                          ColumnSpacing="4" RowSpacing="4">
+                        <Button Text="Create..." Clicked="OnCreateComponent" />
+                        <Button x:Name="ComponentDuplicateButton" Grid.Column="1" Text="Duplicate" Clicked="OnDuplicateComponent" />
+                        <Button x:Name="ComponentVersionButton" Grid.Row="1" Text="New Version" Clicked="OnComponentVersion" />
+                        <Button Grid.Row="1" Grid.Column="1" Text="Import..." Clicked="OnImportComponent" />
+                        <Button x:Name="ComponentExportButton" Grid.Row="2" Text="Export..." Clicked="OnExportComponent" />
+                        <Button x:Name="ComponentFolderButton" Grid.Row="2" Grid.Column="1" Text="Open Folder" Clicked="OnOpenComponentFolder" />
+                        <Button x:Name="ComponentEditButton" Grid.Row="3" Text="Edit Files" Clicked="OnEditComponent" />
+                        <Button x:Name="ComponentValidateButton" Grid.Row="3" Grid.Column="1" Text="Validate" Clicked="OnValidateComponent" />
+                    </Grid>
+                    <Label x:Name="ComponentExplorerStatus" Grid.Row="3" Padding="8,2" FontSize="10"
+                           TextColor="#667085" LineBreakMode="WordWrap" />
+                    <ScrollView Grid.Row="4">
+                        <VerticalStackLayout x:Name="ComponentList" Padding="8,4" Spacing="2" />
+                    </ScrollView>
+                </Grid>
+            </Border>
+        </Grid>
+
         <Grid x:Name="AuthoringMainContent" Grid.Column="3" Padding="10" RowDefinitions="Auto,Auto,*"
               RowSpacing="8" IsVisible="False">
                 <Grid RowDefinitions="Auto,Auto" Padding="12,6" BackgroundColor="White" RowSpacing="3">
@@ -417,7 +443,7 @@
                     <Picker x:Name="TemplatePreviewCoursePagePicker" Grid.Column="4" Title="Compatible course page"
                             IsVisible="False" SelectedIndexChanged="OnTemplatePreviewCoursePageChanged"
                             FontSize="11" />
-                    <HorizontalStackLayout Grid.Column="5" Spacing="3" VerticalOptions="Center">
+                    <HorizontalStackLayout x:Name="TemplateAutoRefreshControls" Grid.Column="5" Spacing="3" VerticalOptions="Center">
                         <Label Text="Auto" FontSize="11" VerticalOptions="Center" />
                         <Switch x:Name="TemplatePreviewAutoRefreshSwitch" IsToggled="True" />
                     </HorizontalStackLayout>
@@ -509,6 +535,37 @@
                                FontSize="11" TextColor="#667085" LineBreakMode="WordWrap" />
                         <Label x:Name="TemplatePreviewDiagnosticsLabel" Grid.Row="5" Text=""
                                FontSize="10" TextColor="#B42318" LineBreakMode="WordWrap" />
+                    </Grid>
+                </Border>
+                <Border x:Name="ComponentPreviewPane" Grid.Column="2" Padding="8" Stroke="#D4D9E5"
+                        StrokeThickness="1" BackgroundColor="White" IsVisible="False">
+                    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" RowSpacing="5">
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
+                            <Label Text="Component Preview" FontAttributes="Bold" FontSize="16" VerticalOptions="Center" />
+                            <Button Grid.Column="1" Text="Refresh" Clicked="OnRefreshComponentPreview" />
+                            <Button Grid.Column="2" Text="Open in Browser" Clicked="OnOpenComponentPreview" />
+                        </Grid>
+                        <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="5">
+                            <Picker x:Name="ComponentPreviewData" Title="Parameters" SelectedIndex="0"
+                                    SelectedIndexChanged="OnComponentPreviewChanged">
+                                <Picker.Items><x:String>Example</x:String><x:String>Custom JSON</x:String></Picker.Items>
+                            </Picker>
+                            <Picker x:Name="ComponentPreviewViewport" Grid.Column="1" Title="Viewport" SelectedIndex="0"
+                                    SelectedIndexChanged="OnComponentViewportChanged">
+                                <Picker.Items><x:String>Desktop</x:String><x:String>Tablet</x:String><x:String>Mobile</x:String></Picker.Items>
+                            </Picker>
+                        </Grid>
+                        <Picker x:Name="ComponentPreviewHost" Grid.Row="2" Title="Preview host"
+                                SelectedIndexChanged="OnComponentPreviewChanged" />
+                        <Editor x:Name="ComponentCustomParameters" Grid.Row="3" HeightRequest="100" IsVisible="False"
+                                AutoSize="Disabled" FontFamily="monospace" TextChanged="OnComponentPreviewTextChanged" />
+                        <ScrollView Grid.Row="4" Orientation="Horizontal">
+                            <WebView x:Name="ComponentPreviewWebView" Navigating="OnComponentPreviewNavigating"
+                                     Navigated="OnComponentPreviewNavigated"
+                                     HorizontalOptions="Fill" VerticalOptions="Fill" />
+                        </ScrollView>
+                        <Label x:Name="ComponentPreviewStatus" Grid.Row="5" FontSize="11" TextColor="#667085"
+                               Text="Select a component to preview." LineBreakMode="WordWrap" />
                     </Grid>
                 </Border>
                 </Grid>

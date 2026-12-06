@@ -93,10 +93,21 @@ attributed to a specific run.
       preview. Verify debounced automatic and manual refresh.
 - [ ] Try Desktop, Tablet, and Mobile widths, Editor Only/Split/Preview Only, and Open in Browser from the
       Template Designer. Confirm external navigation from the embedded preview is blocked.
-- [ ] Use the View menu in Course and Template Designer to switch editor/preview layouts. In Component
-      Designer, confirm the editor remains visible and the unavailable preview layouts are disabled.
+- [ ] Use the View menu in Course, Template and Component Designer to switch editor/preview layouts.
 - [ ] Confirm activation and enablement are not implicit in import or draft creation; package
       publication and library reload are covered in the later publication phase.
+
+## Component Designer
+
+- [ ] Search discovered components and inspect their exact dependencies and known library references.
+- [ ] Create, duplicate, version, export and import component drafts. Confirm imported packages remain
+      disabled and archive overwrite requires confirmation.
+- [ ] Edit component markup, schema, example, CSS and JavaScript where declared; switch tabs and
+      workspaces, then confirm unsaved changes remain and the active library is unchanged.
+- [ ] Preview the standard example and custom parameters in desktop, tablet and mobile widths. Try a
+      compatible template host and check interactive behavior; invalid parameters and missing dependencies
+      should produce diagnostics without replacing the last good preview.
+- [ ] Run **Validate** and confirm it does not claim browser, accessibility or LMS certification.
 
 ## Preview, validation, generation and packaging
 

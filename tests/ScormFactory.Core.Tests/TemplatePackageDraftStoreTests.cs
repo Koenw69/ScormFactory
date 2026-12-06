@@ -72,6 +72,45 @@ public sealed class TemplatePackageDraftStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task ComponentDraftsFollowComponentContractAndRoundTrip()
+    {
+        var store = new TemplatePackageDraftStore(Path.Combine(_root, "drafts"), "component");
+        var draft = await store.CreateAsync("custom", "Custom", "Component draft.");
+        Assert.Equal(new TemplatePackageIdentity("component", "custom", "1.0.0"), draft.Identity);
+        Assert.True(draft.IsValid);
+        Assert.Contains("example.json", draft.Files);
+        Assert.Contains("page.sbn", draft.Files);
+        var duplicate = await store.CreateVersionAsync(draft.Directory, draft.Identity, "1.0.1");
+        Assert.Equal("1.0.1", duplicate.Identity.Version);
+        await using var archive = new MemoryStream();
+        await store.ExportAsync(draft.Directory, archive);
+        var path = Path.Combine(_root, "component.zip");
+        await File.WriteAllBytesAsync(path, archive.ToArray());
+        var imported = await new TemplatePackageDraftStore(Path.Combine(_root, "imported"), "component")
+            .ImportAsync(path);
+        Assert.Equal(draft.Identity, imported.Identity);
+        Assert.True(imported.IsValid);
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new TemplatePackageDraftStore(Path.Combine(_root, "templates")).ImportAsync(path));
+    }
+
+    [Fact]
+    public async Task InvalidComponentDraftKeepsSafeFilesAvailableForRepair()
+    {
+        var store = new TemplatePackageDraftStore(Path.Combine(_root, "drafts"), "component");
+        var draft = await store.CreateAsync("repair", "Repair", "Repair invalid data.");
+        await File.WriteAllTextAsync(Path.Combine(draft.Directory, "example.json"), "{");
+        var invalid = Assert.Single(store.GetDrafts());
+        Assert.False(invalid.IsValid);
+        Assert.Contains("example.json", invalid.Files);
+        Assert.Contains("metadata.json", invalid.Files);
+        await File.WriteAllTextAsync(Path.Combine(draft.Directory, "metadata.json"), "{");
+        invalid = Assert.Single(store.GetDrafts());
+        Assert.False(invalid.IsValid);
+        Assert.Equal(new[] { "metadata.json" }, invalid.Files.ToArray());
+    }
+
+    [Fact]
     public async Task CreateRejectsAnIdentityAlreadyInTheActiveLibrary()
     {
         var store = new TemplatePackageDraftStore(_root);

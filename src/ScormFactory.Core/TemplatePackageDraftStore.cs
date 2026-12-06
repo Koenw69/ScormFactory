@@ -32,17 +32,21 @@ public sealed class TemplatePackageDraftStore
     private static readonly JsonDocumentOptions JsonOptions = new() { AllowDuplicateProperties = false };
 
     private readonly string _draftRoot;
+    private readonly string _kind;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public TemplatePackageDraftStore(string draftRoot)
+    public TemplatePackageDraftStore(string draftRoot, string kind = "template")
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(draftRoot);
+        if (kind is not ("template" or "component"))
+            throw new ArgumentException("Only template and component drafts are supported.", nameof(kind));
         _draftRoot = Path.GetFullPath(draftRoot);
+        _kind = kind;
     }
 
     public ImmutableArray<TemplatePackageDraft> GetDrafts()
     {
-        var root = Path.Combine(_draftRoot, "templates");
+        var root = Path.Combine(_draftRoot, _kind + "s");
         if (!Directory.Exists(root)) return [];
         EnsureNoReparsePoint(root);
 
@@ -57,6 +61,8 @@ public sealed class TemplatePackageDraftStore
                 try
                 {
                     var metadata = ReadPackageMetadata(packageDirectory);
+                    if (metadata.Identity.Kind != _kind)
+                        throw new InvalidDataException($"Expected a {_kind} package.");
                     if (!string.Equals(metadata.Identity.Id, Path.GetFileName(idDirectory),
                             StringComparison.OrdinalIgnoreCase) ||
                         !string.Equals(metadata.Identity.Version, Path.GetFileName(packageDirectory),
@@ -71,10 +77,29 @@ public sealed class TemplatePackageDraftStore
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or
                                            InvalidDataException or ArgumentException or NotSupportedException)
                 {
-                    var identity = new TemplatePackageIdentity("template", Path.GetFileName(idDirectory),
+                    var identity = new TemplatePackageIdentity(_kind, Path.GetFileName(idDirectory),
                         Path.GetFileName(packageDirectory));
+                    var editableFiles = ImmutableArray<string>.Empty;
+                    if (File.Exists(metadataPath))
+                    {
+                        editableFiles = ["metadata.json"];
+                        try
+                        {
+                            var metadata = ReadPackageMetadata(packageDirectory, validateJsonFiles: false);
+                            if (SameIdentity(identity, metadata.Identity))
+                                editableFiles = GetEditableFiles(metadata);
+                        }
+                        catch (Exception recoveryError) when (recoveryError is IOException or UnauthorizedAccessException or
+                                                               JsonException or InvalidDataException or ArgumentException or NotSupportedException)
+                        {
+                            // Metadata itself remains editable so authors can repair it.
+                        }
+                    }
                     drafts.Add(new TemplatePackageDraft(identity, packageDirectory,
-                        Path.GetFileName(idDirectory), "", [$"Draft package is invalid: {ex.Message}"]));
+                        Path.GetFileName(idDirectory), "", [$"Draft package is invalid: {ex.Message}"])
+                    {
+                        Files = editableFiles
+                    });
                 }
             }
         }
@@ -88,10 +113,10 @@ public sealed class TemplatePackageDraftStore
         IEnumerable<TemplatePackageIdentity>? existingIdentities = null,
         CancellationToken cancellationToken = default)
     {
-        ValidateIdentity("template", id, "1.0.0");
+        ValidateIdentity(_kind, id, "1.0.0");
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(description);
-        var metadata = CreateStarterMetadata(id, name.Trim(), description.Trim());
+        var metadata = CreateStarterMetadata(_kind, id, name.Trim(), description.Trim());
         return await WriteDraftAsync(metadata, existingIdentities, cancellationToken).ConfigureAwait(false);
     }
 
@@ -105,11 +130,11 @@ public sealed class TemplatePackageDraftStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceDirectory);
         ValidateIdentity(sourceIdentity.Kind, newId, newVersion);
-        if (!string.Equals(sourceIdentity.Kind, "template", StringComparison.Ordinal))
-            throw new InvalidDataException("Only template packages can be duplicated in the Template Designer.");
+        if (!string.Equals(sourceIdentity.Kind, _kind, StringComparison.Ordinal))
+            throw new InvalidDataException($"Expected a {_kind} package.");
 
         return await CopyDraftAsync(sourceDirectory, sourceIdentity,
-            new TemplatePackageIdentity("template", newId, newVersion), existingIdentities, cancellationToken)
+            new TemplatePackageIdentity(_kind, newId, newVersion), existingIdentities, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -120,8 +145,8 @@ public sealed class TemplatePackageDraftStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceDirectory);
         ArgumentNullException.ThrowIfNull(sourceIdentity);
-        if (!string.Equals(sourceIdentity.Kind, "template", StringComparison.Ordinal))
-            throw new InvalidDataException("Only template packages can be edited in the Template Designer.");
+        if (!string.Equals(sourceIdentity.Kind, _kind, StringComparison.Ordinal))
+            throw new InvalidDataException($"Expected a {_kind} package.");
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -161,8 +186,8 @@ public sealed class TemplatePackageDraftStore
             Directory.CreateDirectory(packageDirectory);
             await ExtractArchiveAsync(archivePath, packageDirectory, cancellationToken).ConfigureAwait(false);
             var metadata = ReadPackageMetadata(packageDirectory);
-            if (!string.Equals(metadata.Identity.Kind, "template", StringComparison.Ordinal))
-                throw new InvalidDataException("The selected archive does not contain a template package.");
+            if (!string.Equals(metadata.Identity.Kind, _kind, StringComparison.Ordinal))
+                throw new InvalidDataException($"The selected archive does not contain a {_kind} package.");
 
             var validationEvidence = Path.Combine(packageDirectory, "validation.json");
             if (File.Exists(validationEvidence))
@@ -197,7 +222,8 @@ public sealed class TemplatePackageDraftStore
         try
         {
             var packageRoot = Path.GetFullPath(packageDirectory);
-            _ = ReadPackageMetadata(packageRoot);
+            if (ReadPackageMetadata(packageRoot).Identity.Kind != _kind)
+                throw new InvalidDataException($"Expected a {_kind} package.");
             using var archive = new ZipArchive(destination, ZipArchiveMode.Create, leaveOpen: true);
             long totalBytes = 0;
             var entryCount = 0;
@@ -288,7 +314,7 @@ public sealed class TemplatePackageDraftStore
             staging = CreateStagingDirectory();
             var packageDirectory = Path.Combine(staging, PackageRoot);
             Directory.CreateDirectory(packageDirectory);
-            await WriteStarterFilesAsync(packageDirectory, cancellationToken).ConfigureAwait(false);
+            await WriteStarterFilesAsync(packageDirectory, _kind, cancellationToken).ConfigureAwait(false);
             WriteMetadata(packageDirectory, metadata with { Enabled = false });
             return CommitDraft(staging, packageDirectory, metadata with { Enabled = false }, existingIdentities);
         }
@@ -313,9 +339,9 @@ public sealed class TemplatePackageDraftStore
         var collisions = existingIdentities ?? [];
         if (collisions.Any(existing => SameIdentity(existing, identity)) ||
             GetDrafts().Any(draft => SameIdentity(draft.Identity, identity)))
-            throw new IOException($"Template package '{identity}' already exists.");
+            throw new IOException($"Package '{identity}' already exists.");
 
-        var templatesRoot = Path.Combine(_draftRoot, "templates");
+        var templatesRoot = Path.Combine(_draftRoot, _kind + "s");
         Directory.CreateDirectory(templatesRoot);
         EnsureNoReparsePoint(templatesRoot);
         var idDirectory = Path.Combine(templatesRoot, identity.Id);
@@ -350,7 +376,8 @@ public sealed class TemplatePackageDraftStore
     private static PackageMetadata ReadPackageMetadata(
         string packageDirectory,
         string? metadataOverride = null,
-        IReadOnlyDictionary<string, string>? fileOverrides = null)
+        IReadOnlyDictionary<string, string>? fileOverrides = null,
+        bool validateJsonFiles = true)
     {
         var root = Path.GetFullPath(packageDirectory);
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException($"Package folder does not exist: {root}");
@@ -370,14 +397,12 @@ public sealed class TemplatePackageDraftStore
         var identity = new TemplatePackageIdentity(GetString(element, "kind"), GetString(element, "id"),
             GetString(element, "version"));
         ValidateIdentity(identity.Kind, identity.Id, identity.Version);
-        if (identity.Kind != "template")
-            throw new InvalidDataException("Only template packages are supported by this operation.");
         var name = GetString(element, "name");
         var description = GetString(element, "description");
         var enabledElement = element.GetProperty("enabled");
         if (enabledElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             throw new InvalidDataException("'enabled' must be a Boolean.");
-        ValidateFiles(root, element.GetProperty("files"), fileOverrides);
+        ValidateFiles(root, identity.Kind, element.GetProperty("files"), fileOverrides, validateJsonFiles);
         ValidateDependencies(element.GetProperty("dependencies"));
         return new PackageMetadata(identity, name, description, enabledElement.GetBoolean(),
             JsonNode.Parse(metadataBytes)!.AsObject());
@@ -439,7 +464,7 @@ public sealed class TemplatePackageDraftStore
     private static ImmutableDictionary<string, ImmutableArray<string>> ReadPackageFiles(JsonElement files)
     {
         var result = ImmutableDictionary.CreateBuilder<string, ImmutableArray<string>>(StringComparer.Ordinal);
-        foreach (var role in new[] { "html", "schema", "thumbnail", "css", "js" })
+        foreach (var role in new[] { "html", "schema", "thumbnail", "example", "css", "js" })
         {
             if (!files.TryGetProperty(role, out var value)) continue;
             result[role] = value.ValueKind == JsonValueKind.Array
@@ -480,19 +505,27 @@ public sealed class TemplatePackageDraftStore
 
     private static void ValidateFiles(
         string root,
+        string kind,
         JsonElement files,
-        IReadOnlyDictionary<string, string>? fileOverrides = null)
+        IReadOnlyDictionary<string, string>? fileOverrides = null,
+        bool validateJsonFiles = true)
     {
-        EnsureProperties(files, ["html", "schema", "thumbnail", "examples"], ["css", "js"]);
+        EnsureProperties(files, kind == "template"
+            ? ["html", "schema", "thumbnail", "examples"]
+            : ["html", "schema", "example"], ["css", "js"]);
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "metadata.json" };
         AddFile(files.GetProperty("html"), root, paths, parseJson: false, fileOverrides);
-        AddFile(files.GetProperty("schema"), root, paths, parseJson: true, fileOverrides);
-        AddFile(files.GetProperty("thumbnail"), root, paths, parseJson: false, fileOverrides);
-
-        var examples = files.GetProperty("examples");
-        EnsureProperties(examples, ["standard", "minimal", "extensive", "invalid"]);
-        foreach (var example in examples.EnumerateObject())
-            AddFile(example.Value, root, paths, parseJson: true, fileOverrides);
+        AddFile(files.GetProperty("schema"), root, paths, parseJson: validateJsonFiles, fileOverrides);
+        if (kind == "template")
+        {
+            AddFile(files.GetProperty("thumbnail"), root, paths, parseJson: false, fileOverrides);
+            var examples = files.GetProperty("examples");
+            EnsureProperties(examples, ["standard", "minimal", "extensive", "invalid"]);
+            foreach (var example in examples.EnumerateObject())
+                AddFile(example.Value, root, paths, parseJson: validateJsonFiles, fileOverrides);
+        }
+        else
+            AddFile(files.GetProperty("example"), root, paths, parseJson: validateJsonFiles, fileOverrides);
         foreach (var resourceType in new[] { "css", "js" })
         {
             if (!files.TryGetProperty(resourceType, out var resources)) continue;
@@ -725,7 +758,7 @@ public sealed class TemplatePackageDraftStore
                (entry.ExternalAttributes & (int)FileAttributes.ReparsePoint) != 0;
     }
 
-    private static PackageMetadata CreateStarterMetadata(string id, string name, string description)
+    private static PackageMetadata CreateStarterMetadata(string kind, string id, string name, string description)
     {
         var files = new JsonObject
         {
@@ -743,7 +776,7 @@ public sealed class TemplatePackageDraftStore
         var document = new JsonObject
         {
             ["formatVersion"] = "1.0",
-            ["kind"] = "template",
+            ["kind"] = kind,
             ["id"] = id,
             ["version"] = "1.0.0",
             ["name"] = name,
@@ -752,12 +785,19 @@ public sealed class TemplatePackageDraftStore
             ["files"] = files,
             ["dependencies"] = new JsonArray()
         };
-        return new PackageMetadata(new TemplatePackageIdentity("template", id, "1.0.0"),
+        if (kind == "component")
+        {
+            files.Remove("thumbnail");
+            files.Remove("examples");
+            files["example"] = "example.json";
+        }
+        return new PackageMetadata(new TemplatePackageIdentity(kind, id, "1.0.0"),
             name, description, false, document);
     }
 
     private static async Task WriteStarterFilesAsync(
         string packageDirectory,
+        string kind,
         CancellationToken cancellationToken)
     {
         var files = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -784,6 +824,15 @@ public sealed class TemplatePackageDraftStore
             ["examples/extensive.json"] = """{"title":"A detailed example title"}""",
             ["examples/invalid.json"] = """{}"""
         };
+        if (kind == "component")
+        {
+            files.Remove("thumbnail.svg");
+            files.Remove("examples/standard.json");
+            files.Remove("examples/minimal.json");
+            files.Remove("examples/extensive.json");
+            files.Remove("examples/invalid.json");
+            files["example.json"] = """{"title":"Example title"}""";
+        }
         foreach (var (relative, text) in files)
         {
             cancellationToken.ThrowIfCancellationRequested();

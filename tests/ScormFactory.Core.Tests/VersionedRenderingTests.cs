@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
@@ -42,6 +43,137 @@ public sealed class VersionedRenderingTests : IDisposable
         _library, "templates", "INF-01", "1.0.0", file));
     private string Fixture(string templateId, string file) => File.ReadAllText(Path.Combine(
         _library, "templates", templateId, "1.0.0", file));
+
+    [Fact]
+    public async Task ComponentPreviewRendersUnsavedMarkupAndResourcesWithoutChangingLibrary()
+    {
+        using var library = new TemplateLibrary(_library);
+        var snapshot = await library.GetSnapshotAsync();
+        var component = Assert.Single(snapshot.Packages.Where(package =>
+            package.Identity.Kind == "component" && package.Identity.Id == "accordion"));
+        var draft = await new TemplatePackageDraftStore(Path.Combine(_root, "drafts"), "component")
+            .CreateWorkingCopyAsync(component.Directory, component.Identity);
+        var example = File.ReadAllText(Path.Combine(draft.Directory, "example.json"));
+        var source = File.ReadAllText(Path.Combine(draft.Directory, "accordion.sbn"));
+        var result = new ComponentAuthoringPreviewService().Render(snapshot, draft.Directory,
+            draft.Identity, new Dictionary<string, string> { ["accordion.sbn"] = source + "\n<p>Unsaved component</p>" },
+            example);
+
+        Assert.True(result.Success, string.Join("; ", result.Diagnostics));
+        Assert.Contains("Unsaved component", result.Html);
+        Assert.Contains(result.Assets.Keys, name => name.EndsWith(".js", StringComparison.Ordinal));
+        Assert.Equal(source, File.ReadAllText(Path.Combine(component.Directory, "accordion.sbn")));
+        Assert.Equal(source, File.ReadAllText(Path.Combine(draft.Directory, "accordion.sbn")));
+    }
+
+    [Fact]
+    public async Task ComponentPreviewRejectsInvalidParameters()
+    {
+        using var library = new TemplateLibrary(_library);
+        var snapshot = await library.GetSnapshotAsync();
+        var component = Assert.Single(snapshot.Packages.Where(package =>
+            package.Identity.Kind == "component" && package.Identity.Id == "accordion"));
+        var result = new ComponentAuthoringPreviewService().Render(snapshot, component.Directory,
+            component.Identity, new Dictionary<string, string>(), "{}");
+        Assert.False(result.Success);
+        Assert.Contains(result.Diagnostics, error => error.Contains("schema", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task ComponentPreviewInCompatibleTemplateUsesWorkingChanges()
+    {
+        using var library = new TemplateLibrary(_library);
+        var snapshot = await library.GetSnapshotAsync();
+        var component = Assert.Single(snapshot.Packages.Where(package =>
+            package.Identity.Kind == "component" && package.Identity.Id == "accordion"));
+        var source = File.ReadAllText(Path.Combine(component.Directory, "accordion.sbn"));
+        var result = new ComponentAuthoringPreviewService().RenderInTemplate(snapshot, component.Directory,
+            component.Identity, new Dictionary<string, string> { ["accordion.sbn"] = source + "\n<p>Working change</p>" },
+            new TemplatePackageIdentity("template", "INT-01", "1.0.0"));
+        Assert.True(result.Success, string.Join("; ", result.Diagnostics));
+        Assert.Contains("Working change", result.Html);
+        Assert.Equal(source, File.ReadAllText(Path.Combine(component.Directory, "accordion.sbn")));
+
+        var incompatible = new ComponentAuthoringPreviewService().RenderInTemplate(snapshot, component.Directory,
+            component.Identity, new Dictionary<string, string>(),
+            new TemplatePackageIdentity("template", "INF-01", "1.0.0"));
+        Assert.False(incompatible.Success);
+        Assert.Contains(incompatible.Diagnostics, message => message.Contains("does not depend on"));
+    }
+
+    [Fact]
+    public async Task ComponentPreviewReportsMissingDependenciesWithoutChangingLibrary()
+    {
+        using var library = new TemplateLibrary(_library);
+        var snapshot = await library.GetSnapshotAsync();
+        var component = Assert.Single(snapshot.Packages.Where(package =>
+            package.Identity.Kind == "component" && package.Identity.Id == "accordion"));
+        var metadata = JsonNode.Parse(File.ReadAllText(Path.Combine(component.Directory, "metadata.json")))!.AsObject();
+        metadata["dependencies"] = JsonNode.Parse("""[{"kind":"component","id":"missing","version":"1.0.0"}]""");
+        var example = File.ReadAllText(Path.Combine(component.Directory, "example.json"));
+        var result = new ComponentAuthoringPreviewService().Render(snapshot, component.Directory, component.Identity,
+            new Dictionary<string, string> { ["metadata.json"] = metadata.ToJsonString() }, example);
+        Assert.False(result.Success);
+        Assert.Contains(result.Diagnostics, message => message.Contains("component/missing/1.0.0"));
+    }
+
+    [Fact]
+    public async Task ComponentPreviewReportsCircularDependencies()
+    {
+        using var library = new TemplateLibrary(_library);
+        var snapshot = await library.GetSnapshotAsync();
+        var component = Assert.Single(snapshot.Packages.Where(package =>
+            package.Identity.Kind == "component" && package.Identity.Id == "accordion"));
+        var metadata = JsonNode.Parse(File.ReadAllText(Path.Combine(component.Directory, "metadata.json")))!.AsObject();
+        metadata["dependencies"] = JsonNode.Parse("""[{"kind":"component","id":"accordion","version":"1.0.0"}]""");
+        var result = new ComponentAuthoringPreviewService().Render(snapshot, component.Directory, component.Identity,
+            new Dictionary<string, string> { ["metadata.json"] = metadata.ToJsonString() },
+            File.ReadAllText(Path.Combine(component.Directory, "example.json")));
+        Assert.False(result.Success);
+        Assert.Contains(result.Diagnostics, message => message.Contains("Circular", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task ComponentDependencyReportShowsPathsVersionsCyclesAndReferences()
+    {
+        using var library = new TemplateLibrary(_library);
+        var snapshot = await library.GetSnapshotAsync();
+        var accordion = Assert.Single(snapshot.Packages.Where(package =>
+            package.Identity.Kind == "component" && package.Identity.Id == "accordion"));
+        var changed = accordion with
+        {
+            Dependencies = ImmutableArray.Create(
+                new TemplatePackageIdentity("component", "image", "9.0.0"),
+                accordion.Identity)
+        };
+        var report = ComponentDependencyAnalysis.Analyze(snapshot, changed);
+        Assert.Contains(report.Dependencies, line => line.Contains("image/9.0.0") && line.Contains("1.0.0"));
+        Assert.Contains(report.Dependencies, line => line.Contains("circular", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(report.References, identity => identity.Id == "INT-01");
+    }
+
+    [Fact]
+    public async Task ComponentDependencyReportShowsTransitiveDisabledDependency()
+    {
+        using var library = new TemplateLibrary(_library);
+        var snapshot = await library.GetSnapshotAsync();
+        var accordion = Assert.Single(snapshot.Packages.Where(package =>
+            package.Identity.Kind == "component" && package.Identity.Id == "accordion"));
+        var image = Assert.Single(snapshot.Packages.Where(package =>
+            package.Identity.Kind == "component" && package.Identity.Id == "image"));
+        var steps = Assert.Single(snapshot.Packages.Where(package =>
+            package.Identity.Kind == "component" && package.Identity.Id == "steps"));
+        var changed = accordion with { Dependencies = [image.Identity] };
+        var updated = snapshot with
+        {
+            Packages = snapshot.Packages.Select(package =>
+                package.Identity == image.Identity ? image with { Dependencies = [steps.Identity] } :
+                package.Identity == steps.Identity ? steps with { Enabled = false } : package).ToImmutableArray()
+        };
+        var report = ComponentDependencyAnalysis.Analyze(updated, changed);
+        Assert.Contains(report.Dependencies, line => line.Contains("image/1.0.0") &&
+            line.Contains("steps/1.0.0") && line.Contains("disabled"));
+    }
 
     [Fact]
     public void ReadyToCopyResourcesAndTestProjectsMatchTheirSources()
