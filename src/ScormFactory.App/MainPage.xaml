@@ -32,9 +32,9 @@
             <MenuFlyoutItem Text="Project Explorer" IsEnabled="False" />
             <MenuFlyoutItem Text="Page List" IsEnabled="False" />
             <MenuFlyoutSeparator />
-            <MenuFlyoutItem Text="JSON Only" Clicked="OnJsonOnly" />
-            <MenuFlyoutItem Text="Preview Only" Clicked="OnPreviewOnly" />
-            <MenuFlyoutItem Text="Split View" Clicked="OnSplitView" />
+            <MenuFlyoutItem Text="Editor Only" Clicked="OnJsonOnly" />
+            <MenuFlyoutItem x:Name="PreviewOnlyMenuItem" Text="Preview Only" Clicked="OnPreviewOnly" />
+            <MenuFlyoutItem x:Name="SplitViewMenuItem" Text="Split View" Clicked="OnSplitView" />
         </MenuBarItem>
         <MenuBarItem Text="Tools">
             <MenuFlyoutItem x:Name="ValidateProjectMenuItem" Text="Validate Project"
@@ -159,7 +159,7 @@
                     <Grid ColumnDefinitions="*,Auto">
                         <Label x:Name="WorkspaceTitleLabel" Text="Workspace" FontAttributes="Bold" VerticalOptions="Center" />
                         <HorizontalStackLayout Grid.Column="1" Spacing="4">
-                            <Button x:Name="JsonOnlyButton" Text="JSON Only" Clicked="OnJsonOnly" />
+                            <Button x:Name="JsonOnlyButton" Text="Editor Only" Clicked="OnJsonOnly" />
                             <Button x:Name="SplitViewButton" Text="Split" Clicked="OnSplitView" />
                             <Button x:Name="PreviewOnlyButton" Text="Preview Only" Clicked="OnPreviewOnly" />
                         </HorizontalStackLayout>
@@ -398,7 +398,7 @@
                            FontSize="11" TextColor="#475467" LineBreakMode="TailTruncation" />
                 </Grid>
                 <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" ColumnSpacing="4">
-                    <Button x:Name="AuthoringJsonOnlyButton" Text="JSON Only" Clicked="OnAuthoringJsonOnly" />
+                    <Button x:Name="AuthoringJsonOnlyButton" Text="Editor Only" Clicked="OnAuthoringJsonOnly" />
                     <Button x:Name="AuthoringSplitViewButton" Grid.Column="1" Text="Split"
                             Clicked="OnAuthoringSplitView" />
                     <Button x:Name="AuthoringPreviewOnlyButton" Grid.Column="2" Text="Preview Only"

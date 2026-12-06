@@ -2518,9 +2518,17 @@ public partial class MainPage : ContentPage
         if (error is not null) SetStatus(error, isError: true);
     }
 
-    private void OnJsonOnly(object? sender, EventArgs e) => SetWorkspaceMode("JSON");
-    private void OnSplitView(object? sender, EventArgs e) => SetWorkspaceMode("Split");
-    private void OnPreviewOnly(object? sender, EventArgs e) => SetWorkspaceMode("Preview");
+    private void OnJsonOnly(object? sender, EventArgs e) => SetActiveWorkspaceMode("JSON");
+    private void OnSplitView(object? sender, EventArgs e) => SetActiveWorkspaceMode("Split");
+    private void OnPreviewOnly(object? sender, EventArgs e) => SetActiveWorkspaceMode("Preview");
+
+    private void SetActiveWorkspaceMode(string mode)
+    {
+        if (_ideWorkspace.ActiveWorkspace == IdeWorkspace.Course)
+            SetWorkspaceMode(mode);
+        else if (_ideWorkspace.ActiveWorkspace == IdeWorkspace.Template)
+            SetTemplateWorkspaceMode(mode);
+    }
 
     private void SetWorkspaceMode(string mode)
     {
@@ -3099,6 +3107,8 @@ public partial class MainPage : ContentPage
     private void UpdateCommandState()
     {
         var isCourseWorkspace = _ideWorkspace.ActiveWorkspace == IdeWorkspace.Course;
+        PreviewOnlyMenuItem.IsEnabled = SplitViewMenuItem.IsEnabled =
+            _ideWorkspace.ActiveWorkspace != IdeWorkspace.Component;
         var hasProject = _workspace.CurrentProject is not null;
         var hasDocument = _workspace.ActiveDocument is not null;
         var authoringDocument = _ideWorkspace.ActiveDocumentWorkspace?.ActiveDocument;
@@ -3275,7 +3285,7 @@ public partial class MainPage : ContentPage
     }
 
     private async void OnAbout(object? sender, EventArgs e) =>
-        await DisplayAlert("About SCORM Factory", "SCORM Factory project workspace", "OK");
+        await DisplayAlert("About SCORM Factory", $"SCORM Factory v{App.DisplayVersion}", "OK");
 
     private async void OnExit(object? sender, EventArgs e)
     {
