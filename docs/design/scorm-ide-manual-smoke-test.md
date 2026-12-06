@@ -12,7 +12,7 @@ the boxes below remain open until their specific results are recorded.
 
 - [ ] Build and launch the app on the target platform.
 - [ ] Confirm the window title and **Help > About SCORM Factory** show the version from
-      `ApplicationDisplayVersion`.
+      `ApplicationDisplayVersion` (currently `1.0.4`).
 - [ ] In **Tools > Application Settings**, confirm the current Template Library location is shown; select
       a valid library folder and verify that it loads without restarting.
 - [ ] To cover legacy schema `1.0` projects, keep legacy HTML templates in the selected folder/parent or
@@ -94,8 +94,8 @@ attributed to a specific run.
 - [ ] Try Desktop, Tablet, and Mobile widths, Editor Only/Split/Preview Only, and Open in Browser from the
       Template Designer. Confirm external navigation from the embedded preview is blocked.
 - [ ] Use the View menu in Course, Template and Component Designer to switch editor/preview layouts.
-- [ ] Confirm activation and enablement are not implicit in import or draft creation; package
-      publication and library reload are covered in the later publication phase.
+- [ ] Confirm activation and enablement are not implicit in import or draft creation; packages remain
+      disabled after publication and require a separate validation-confirmed Enable action.
 
 ## Component Designer
 
@@ -108,6 +108,17 @@ attributed to a specific run.
       compatible template host and check interactive behavior; invalid parameters and missing dependencies
       should produce diagnostics without replacing the last good preview.
 - [ ] Run **Validate** and confirm it does not claim browser, accessibility or LMS certification.
+- [ ] Publish a new template and component from saved and unsaved draft buffers. Confirm the published
+      exact identity contains the working-buffer content, starts disabled, does not overwrite an
+      existing identity, and leaves the source draft and earlier versions unchanged.
+- [ ] Enable a valid package and confirm local validation is run; confirm templates lacking current
+      author-recorded evidence remain excluded from catalogue export. Confirm a failed enable preserves
+      the prior metadata and operational library.
+- [ ] Attempt to disable a component referenced by an enabled package; confirm the action is refused
+      with the known dependents listed. Disable an unused component and confirm the library reloads.
+- [ ] Review publish/enable/disable impact prompts. Confirm exact template pins in the open course and
+      configured-library component references are identified, and that unopened/external projects are
+      explicitly outside the impact scan.
 
 ## Preview, validation, generation and packaging
 

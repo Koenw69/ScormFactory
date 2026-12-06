@@ -432,6 +432,26 @@ Windows/MAUI UI acceptance remains a manual test; publication is still a later p
   version preservation. Add a test documenting the effect of whole-library fingerprints on unrelated
   template evidence.
 
+#### Phase 5 implementation status
+
+- Added transactional publication for new exact template/component identities. Published copies are
+  staged on the library volume, validated from the staged bytes (including unsaved authoring buffers),
+  forced disabled, and moved only when the destination does not exist. Imported `validation.json` is
+  not copied; fixture/schema checks do not manufacture browser evidence.
+- Added explicit enable/disable actions. Enabling runs the existing template fixture or component
+  rendering validation; disabling a component is blocked when enabled packages depend on it. Library
+  reload uses a validated candidate and only replaces the current session after a successful scan.
+- The explorers show local validation state separately from enabled state, package dependencies and
+  known component references. Confirmation dialogs identify exact-version pins in the open course and
+  known component references in the configured library; unopened/external projects are not indexed.
+- Core tests cover staged working-buffer publication, disabled-by-default behavior, identity collision
+  refusal, lack of fabricated evidence, failed validated reload preservation, dependency protection,
+  and failed enablement validation. The app version is `1.0.4` (integer version `5`).
+- Remaining manual acceptance: Windows/Mac Catalyst UI/build, publication rollback induced at the
+  filesystem/reload boundary, and complete browser/accessibility/LMS evidence workflows. A local
+  fixture/render pass is not certification, and templates without current author evidence remain
+  ineligible for catalogue export.
+
 ### Phase 6 — Regression, documentation, and acceptance
 
 - Complete automated regression coverage and align README, authoring guidance, package contracts, and
