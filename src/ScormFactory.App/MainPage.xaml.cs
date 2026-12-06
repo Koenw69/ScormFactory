@@ -93,6 +93,11 @@ public partial class MainPage : ContentPage
             if (TemplatePreviewViewportPicker.SelectedItem?.ToString() == "Desktop")
                 OnTemplatePreviewViewportChanged(this, EventArgs.Empty);
         };
+        ComponentPreviewPane.SizeChanged += (_, _) =>
+        {
+            if (ComponentPreviewViewport.SelectedItem?.ToString() == "Desktop")
+                OnComponentViewportChanged(this, EventArgs.Empty);
+        };
         SetWorkspaceMode("Split");
         RefreshNavigation(resetSearch: true);
         RefreshCurrentInspectorView();
@@ -205,7 +210,9 @@ public partial class MainPage : ContentPage
     private async void OnComponentWorkspace(object? sender, EventArgs e)
     {
         SetIdeWorkspace(IdeWorkspace.Component);
+        await RefreshComponentExplorerAsync();
         await CheckActiveAuthoringDocumentAsync();
+        QueueComponentPreview();
     }
 
     private void SetIdeWorkspace(IdeWorkspace workspace)
@@ -213,6 +220,8 @@ public partial class MainPage : ContentPage
         if (_ideWorkspace.ActiveWorkspace == workspace) return;
         if (workspace != IdeWorkspace.Template)
             CancelQueuedTemplatePreviewRefresh();
+        if (workspace != IdeWorkspace.Component)
+            _componentRefreshCancellation?.Cancel();
         _ideWorkspace.SwitchTo(workspace);
         UpdateWorkspacePresentation();
         if (workspace == IdeWorkspace.Course)
@@ -235,7 +244,9 @@ public partial class MainPage : ContentPage
     {
         var isCourse = _ideWorkspace.ActiveWorkspace == IdeWorkspace.Course;
         LeftPanelGrid.IsVisible = MainContentGrid.IsVisible = isCourse;
-        AuthoringExplorer.IsVisible = AuthoringMainContent.IsVisible = !isCourse;
+        AuthoringExplorer.IsVisible = _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template;
+        ComponentExplorer.IsVisible = _ideWorkspace.ActiveWorkspace == IdeWorkspace.Component;
+        AuthoringMainContent.IsVisible = !isCourse;
         CourseWorkspaceButton.BackgroundColor = isCourse ? Color.FromArgb("#D7E5FF") : Colors.White;
         TemplateWorkspaceButton.BackgroundColor = _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template
             ? Color.FromArgb("#D7E5FF") : Colors.White;
@@ -249,15 +260,21 @@ public partial class MainPage : ContentPage
         var isTemplate = _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template;
         JsonOnlyButton.IsVisible = SplitViewButton.IsVisible = PreviewOnlyButton.IsVisible = isCourse;
         AuthoringJsonOnlyButton.IsVisible = AuthoringSplitViewButton.IsVisible =
-            AuthoringPreviewOnlyButton.IsVisible = isTemplate;
-        TemplatePreviewDataPicker.IsVisible = TemplatePreviewAutoRefreshSwitch.IsVisible = isTemplate;
+            AuthoringPreviewOnlyButton.IsVisible = !isCourse;
+        TemplatePreviewDataPicker.IsVisible = TemplateAutoRefreshControls.IsVisible = isTemplate;
         TemplatePreviewCoursePagePicker.IsVisible = isTemplate &&
             TemplatePreviewDataPicker.SelectedItem?.ToString() == "Course page";
         if (isTemplate)
+        {
+            ComponentPreviewPane.IsVisible = false;
             SetTemplateWorkspaceMode(_templateWorkspaceMode);
+        }
+        else if (!isCourse)
+            SetComponentWorkspaceMode(_componentWorkspaceMode);
         else
         {
             TemplatePreviewPane.IsVisible = false;
+            ComponentPreviewPane.IsVisible = false;
             AuthoringEditorPane.IsVisible = true;
             AuthoringEditorPreviewGrid.ColumnDefinitions[0].Width = GridLength.Star;
             AuthoringEditorPreviewGrid.ColumnDefinitions[1].Width = new GridLength(0);
@@ -387,7 +404,8 @@ public partial class MainPage : ContentPage
 
     private async Task OpenTemplateDraftDocumentsAsync(TemplatePackageDraft draft)
     {
-        var documents = _ideWorkspace.TemplateDocuments;
+        var documents = draft.Identity.Kind == "component"
+            ? _ideWorkspace.ComponentDocuments : _ideWorkspace.TemplateDocuments;
         foreach (var relativePath in draft.Files)
         {
             var fullPath = Path.GetFullPath(Path.Combine(
@@ -782,9 +800,9 @@ public partial class MainPage : ContentPage
             QueueTemplatePreviewRefresh();
     }
 
-    private void OnAuthoringJsonOnly(object? sender, EventArgs e) => SetTemplateWorkspaceMode("JSON");
-    private void OnAuthoringSplitView(object? sender, EventArgs e) => SetTemplateWorkspaceMode("Split");
-    private void OnAuthoringPreviewOnly(object? sender, EventArgs e) => SetTemplateWorkspaceMode("Preview");
+    private void OnAuthoringJsonOnly(object? sender, EventArgs e) => SetActiveWorkspaceMode("JSON");
+    private void OnAuthoringSplitView(object? sender, EventArgs e) => SetActiveWorkspaceMode("Split");
+    private void OnAuthoringPreviewOnly(object? sender, EventArgs e) => SetActiveWorkspaceMode("Preview");
 
     private void SetTemplateWorkspaceMode(string mode)
     {
@@ -852,7 +870,7 @@ public partial class MainPage : ContentPage
         AuthoringOpenDocumentButton.Text = isTemplate ? "Create Template..." : "Create Draft...";
         AuthoringWorkspaceSummary.Text = isTemplate
             ? "Select a template to preview it. Edit Files opens a disabled working copy; saves do not modify the active library."
-            : "Open a file to create a draft copy. Component package management is planned for Phase 4.";
+            : "Select a component to preview it. Edit Files opens a disabled working copy.";
 
         if (!isTemplate) AuthoringDocumentList.Children.Clear();
         AuthoringDocumentTabs.Children.Clear();
@@ -937,7 +955,7 @@ public partial class MainPage : ContentPage
         AuthoringWorkspaceSummary.Text = active is not null ? $"Draft: {active.Id}" :
             (isTemplate
                 ? "Templates are discovered from the active library; package operations create disabled drafts."
-                : "Open a file to create a draft copy. Component package management is planned for Phase 4.");
+                : "Components are discovered from the active library; package operations create disabled drafts.");
         AuthoringDocumentEditor.IsEnabled = active is not null && !_workspace.IsBusy;
         AuthoringSearchEntry.IsEnabled = active is not null && !_workspace.IsBusy;
         AuthoringReplaceEntry.IsEnabled = active is not null && !_workspace.IsBusy;
@@ -1007,12 +1025,19 @@ public partial class MainPage : ContentPage
         document.Text = e.NewTextValue ?? string.Empty;
         document.SetDiagnostics(TextDocumentValidation.Validate(document));
         RenderAuthoringWorkspace(reloadEditor: false);
+        RefreshAuthoringPreviewAfterEdit();
+    }
+
+    private void RefreshAuthoringPreviewAfterEdit()
+    {
         if (_ideWorkspace.ActiveWorkspace == IdeWorkspace.Template)
         {
             Interlocked.Increment(ref _templatePreviewRevision);
             if (TemplatePreviewAutoRefreshSwitch.IsToggled)
                 QueueTemplatePreviewRefresh();
         }
+        else if (_ideWorkspace.ActiveWorkspace == IdeWorkspace.Component)
+            QueueComponentPreview();
     }
 
     private void OnAuthoringDiagnosticTapped(object? sender, TappedEventArgs e)
@@ -1078,6 +1103,7 @@ public partial class MainPage : ContentPage
             try { AuthoringDocumentEditor.Text = document.Text; }
             finally { _loadingAuthoringEditor = false; }
             RenderAuthoringWorkspace(reloadEditor: false);
+            RefreshAuthoringPreviewAfterEdit();
         }
         SetStatus(count == 0 ? "No matching text was found." : $"Replaced {count} occurrence(s).");
     }
@@ -1091,6 +1117,7 @@ public partial class MainPage : ContentPage
         try { AuthoringDocumentEditor.Text = text; }
         finally { _loadingAuthoringEditor = false; }
         RenderAuthoringWorkspace(reloadEditor: false);
+        RefreshAuthoringPreviewAfterEdit();
     }
 
     private async Task<bool> SaveAuthoringDocumentAsync(
@@ -1120,6 +1147,7 @@ public partial class MainPage : ContentPage
                     ValidateAuthoringDocumentPath(fileDocument.FilePath);
                     await fileDocument.ReloadAsync();
                     RenderAuthoringWorkspace();
+                    RefreshAuthoringPreviewAfterEdit();
                     SetStatus($"Reloaded external changes from: {fileDocument.FilePath}");
                     return true;
                 }
@@ -1145,6 +1173,11 @@ public partial class MainPage : ContentPage
             RenderAuthoringWorkspace();
             if (_ideWorkspace.ActiveWorkspace == IdeWorkspace.Template)
                 await RefreshTemplateExplorerAsync();
+            else if (_ideWorkspace.ActiveWorkspace == IdeWorkspace.Component)
+            {
+                await RefreshComponentExplorerAsync();
+                QueueComponentPreview();
+            }
             SetStatus($"Saved document: {fileDocument.FilePath}");
             return true;
         }
@@ -1177,6 +1210,7 @@ public partial class MainPage : ContentPage
         if (!canContinue) return;
         documents.Close(document.Id);
         RenderAuthoringWorkspace();
+        RefreshAuthoringPreviewAfterEdit();
     }
 
     private static string? ResolveLegacyTemplateFolder(string? libraryFolder, string? fallback)
@@ -2417,6 +2451,7 @@ public partial class MainPage : ContentPage
             }
             finally { _loadingAuthoringEditor = false; }
             RenderAuthoringWorkspace(reloadEditor: false);
+            RefreshAuthoringPreviewAfterEdit();
             return;
         }
 
@@ -2528,6 +2563,8 @@ public partial class MainPage : ContentPage
             SetWorkspaceMode(mode);
         else if (_ideWorkspace.ActiveWorkspace == IdeWorkspace.Template)
             SetTemplateWorkspaceMode(mode);
+        else if (_ideWorkspace.ActiveWorkspace == IdeWorkspace.Component)
+            SetComponentWorkspaceMode(mode);
     }
 
     private void SetWorkspaceMode(string mode)
@@ -3102,13 +3139,15 @@ public partial class MainPage : ContentPage
         _workspace.IsBusy = busy;
         Busy.IsRunning = busy;
         UpdateCommandState();
+        if (_ideWorkspace.ActiveWorkspace == IdeWorkspace.Component)
+            RenderComponentExplorer();
     }
 
     private void UpdateCommandState()
     {
         var isCourseWorkspace = _ideWorkspace.ActiveWorkspace == IdeWorkspace.Course;
-        PreviewOnlyMenuItem.IsEnabled = SplitViewMenuItem.IsEnabled =
-            _ideWorkspace.ActiveWorkspace != IdeWorkspace.Component;
+        PreviewOnlyMenuItem.IsEnabled = SplitViewMenuItem.IsEnabled = !_workspace.IsBusy;
+        ComponentExplorer.IsEnabled = !_workspace.IsBusy;
         var hasProject = _workspace.CurrentProject is not null;
         var hasDocument = _workspace.ActiveDocument is not null;
         var authoringDocument = _ideWorkspace.ActiveDocumentWorkspace?.ActiveDocument;

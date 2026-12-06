@@ -104,6 +104,13 @@ are structurally checked, and lose any imported `validation.json`; see the
 [template package archive format](docs/design/template-package-archive-format.md). Enablement and
 publication remain explicit later-phase operations.
 
+The Component Designer discovers components and their known library references. Component packages can
+be created, duplicated, versioned, imported, exported and edited as disabled drafts. Preview renders
+example or custom parameters through the existing renderer, either in an isolated host or a compatible
+template's standard example. The Validate action checks rendering and dependencies; it does not certify
+browser, accessibility or LMS behavior. Preview JavaScript is trusted author code and is not sandboxed.
+Component publication and editing of shared runtime or theme packages are not yet provided.
+
 Choose **Tools > Export Template Catalogue...** to save the current machine-readable catalogue as JSON;
 the application reports how many templates were exported. The catalogue includes a schema and example
 project for version `1.1`, exact template identities, content schemas, valid examples, component schemas

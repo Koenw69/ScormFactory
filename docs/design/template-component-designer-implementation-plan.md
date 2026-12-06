@@ -411,6 +411,13 @@ a manual test.
 - Tests: dependency closure/cycle/path diagnostics, component schema/example/render validation,
   resources conflicts, isolated preview and no privileged preview bridge.
 
+Implementation note: component operations use isolated disabled drafts and the existing package and
+renderer infrastructure. Preview supports example or custom parameters in an isolated host and the
+standard example of a compatible library template. The explorer lists direct package references from the
+configured library only; it does not discover external projects. Automated validation is not browser,
+accessibility or LMS certification. Preview JavaScript remains trusted author code, not sandboxed.
+Windows/MAUI UI acceptance remains a manual test; publication is still a later phase.
+
 ### Phase 5 — Validation, impact analysis, and safe publication
 
 - Add file/package/dependency/library validation commands and a diagnostics panel with file navigation
