@@ -79,8 +79,10 @@ attributed to a specific run.
 - [ ] Open active and draft package folders and confirm the operating-system file explorer opens the
       selected location. Confirm export cancellation and overwrite confirmation work as expected.
 - [ ] Select an active template and confirm its standard example previews without changing the library.
-      Choose **Edit Files** and verify a disabled working copy is opened with metadata, Scriban/HTML,
-      schema, examples, CSS, and JavaScript files in document tabs.
+      Choose **Edit Files** and verify a disabled working copy is opened with a visible tab for each
+      declared editable file (metadata, Scriban/HTML, schema, examples, and CSS/JavaScript where declared).
+      Select different tabs, edit a file, switch workspaces and return, then confirm the tabs and unsaved
+      changes remain. Close a modified tab and check the Save/Discard/Cancel choices.
 - [ ] Edit the template markup and schema without saving; confirm the preview uses the editor buffers and
       the active library and course project remain unchanged. Save, close, and reopen the working copy to
       confirm saved draft files persist independently.
