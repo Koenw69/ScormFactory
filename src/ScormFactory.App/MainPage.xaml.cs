@@ -856,26 +856,29 @@ public partial class MainPage : ContentPage
 
         if (!isTemplate) AuthoringDocumentList.Children.Clear();
         AuthoringDocumentTabs.Children.Clear();
-        if (!isTemplate && documents is not null)
+        if (documents is not null)
         {
             foreach (var document in documents.Documents)
             {
-                var select = new Button
+                if (!isTemplate)
                 {
-                    Text = $"{(document.IsDirty ? "* " : "")}{Path.GetFileName(document.Id)}",
-                    FontSize = 11,
-                    Padding = new Thickness(8, 4),
-                    HorizontalOptions = LayoutOptions.Fill,
-                    BackgroundColor = document.Id == documents.ActiveDocumentId
-                        ? Color.FromArgb("#D7E5FF") : Colors.Transparent,
-                    Command = new Command(async () =>
+                    var select = new Button
                     {
-                        documents.Select(document.Id);
-                        RenderAuthoringWorkspace();
-                        await CheckActiveAuthoringDocumentAsync();
-                    })
-                };
-                AuthoringDocumentList.Children.Add(select);
+                        Text = $"{(document.IsDirty ? "* " : "")}{Path.GetFileName(document.Id)}",
+                        FontSize = 11,
+                        Padding = new Thickness(8, 4),
+                        HorizontalOptions = LayoutOptions.Fill,
+                        BackgroundColor = document.Id == documents.ActiveDocumentId
+                            ? Color.FromArgb("#D7E5FF") : Colors.Transparent,
+                        Command = new Command(async () =>
+                        {
+                            documents.Select(document.Id);
+                            RenderAuthoringWorkspace();
+                            await CheckActiveAuthoringDocumentAsync();
+                        })
+                    };
+                    AuthoringDocumentList.Children.Add(select);
+                }
 
                 var tab = new Grid
                 {
