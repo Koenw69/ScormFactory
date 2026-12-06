@@ -23,6 +23,14 @@ single-page app, no hidden sections).
   In Visual Studio on Windows, select the Windows framework and **Windows Machine** as the debug target, not Mac Catalyst.
   The solution includes the app, so a full-solution build may require the relevant MAUI workloads.
 
+## Application version
+
+The application version is shown in the window title and **Help > About SCORM Factory**. For each
+application update, increment `ApplicationDisplayVersion` (major.minor.patch) and the integer
+`ApplicationVersion` in `src/ScormFactory.App/ScormFactory.App.csproj`. The displayed version and
+assembly version are derived from `ApplicationDisplayVersion`; the increment is a release-maintainer
+step, not automatic.
+
 ## Template Library location
 
 Choose the Template Library folder at runtime from **Tools > Application Settings**. The app displays

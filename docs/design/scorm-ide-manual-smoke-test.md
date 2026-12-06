@@ -11,6 +11,8 @@ the boxes below remain open until their specific results are recorded.
 ## Setup
 
 - [ ] Build and launch the app on the target platform.
+- [ ] Confirm the window title and **Help > About SCORM Factory** show the version from
+      `ApplicationDisplayVersion`.
 - [ ] In **Tools > Application Settings**, confirm the current Template Library location is shown; select
       a valid library folder and verify that it loads without restarting.
 - [ ] To cover legacy schema `1.0` projects, keep legacy HTML templates in the selected folder/parent or
@@ -89,15 +91,17 @@ attributed to a specific run.
 - [ ] Preview Standard, Minimal, Extensive, Invalid fixture, Custom JSON, and a compatible exact-version
       course page. Confirm invalid JSON/schema/fixture diagnostics appear and do not replace the last good
       preview. Verify debounced automatic and manual refresh.
-- [ ] Try Desktop, Tablet, and Mobile widths, JSON Only/Split/Preview Only, and Open in Browser from the
+- [ ] Try Desktop, Tablet, and Mobile widths, Editor Only/Split/Preview Only, and Open in Browser from the
       Template Designer. Confirm external navigation from the embedded preview is blocked.
+- [ ] Use the View menu in Course and Template Designer to switch editor/preview layouts. In Component
+      Designer, confirm the editor remains visible and the unavailable preview layouts are disabled.
 - [ ] Confirm activation and enablement are not implicit in import or draft creation; package
       publication and library reload are covered in the later publication phase.
 
 ## Preview, validation, generation and packaging
 
 - [ ] Refresh the embedded preview and try Desktop, Tablet, and Mobile viewport widths and each zoom level.
-- [ ] Switch JSON Only, Split, and Preview Only layouts; resize the workspace panes and restart the app to
+- [ ] Switch Editor Only, Split, and Preview Only layouts; resize the workspace panes and restart the app to
       confirm layout and pane preferences are restored.
 - [ ] Run **Validate Project**. Confirm page/project statuses and actionable errors or warnings are shown,
       and that validation neither saves project JSON nor generates course files.

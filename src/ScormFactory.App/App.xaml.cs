@@ -8,6 +8,8 @@ namespace ScormFactory.App;
 
 public partial class App : Application
 {
+    public static string DisplayVersion => typeof(App).Assembly.GetName().Version!.ToString(3);
+
     private readonly IServiceProvider _services;
 
     public App(IServiceProvider services)
@@ -19,7 +21,7 @@ public partial class App : Application
     protected override Window CreateWindow(IActivationState? activationState)
     {
         var page = _services.GetRequiredService<MainPage>();
-        var window = new Window(page) { Title = "SCORM Factory", Width = 900, Height = 800 };
+        var window = new Window(page) { Title = $"SCORM Factory v{DisplayVersion}", Width = 900, Height = 800 };
 #if WINDOWS
         window.Created += (_, _) =>
         {
