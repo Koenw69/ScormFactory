@@ -1,0 +1,17 @@
+{
+  "formatVersion": "1.0",
+  "kind": "component",
+  "id": "accordion",
+  "version": "1.1.0",
+  "name": "Accordion sections",
+  "description": "Expandable titled sections with theme-driven colors, spacing, and focus styling.",
+  "enabled": false,
+  "files": {
+    "html": "accordion.sbn",
+    "schema": "schema.json",
+    "example": "example.json",
+    "css": ["accordion.css"],
+    "js": ["accordion.js"]
+  },
+  "dependencies": []
+}

@@ -1,0 +1,32 @@
+.image-figure {
+  min-width: 0;
+  margin: 0;
+}
+
+.image-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: var(--sf-image-max-height, 34rem);
+  border-radius: var(--sf-image-radius, 0);
+  object-fit: cover;
+}
+
+.image-figure figcaption {
+  margin-block-start: var(--sf-space-2, 0.5rem);
+  color: var(--sf-color-muted, #5a6675);
+  font-size: var(--sf-caption-size, 0.9rem);
+}
+
+.text-image-layout {
+  display: grid;
+  grid-template-columns: var(--sf-image-text-columns, minmax(0, 1fr) minmax(0, 1fr));
+  align-items: start;
+  gap: var(--sf-content-gap, 1.25rem);
+}
+
+@media (max-width: 48rem) {
+  .text-image-layout {
+    grid-template-columns: var(--sf-image-text-columns-stacked, minmax(0, 1fr));
+  }
+}
