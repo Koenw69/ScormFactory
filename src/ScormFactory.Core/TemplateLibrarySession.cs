@@ -85,6 +85,24 @@ public sealed class TemplateLibrarySession : IDisposable
         return snapshot;
     }
 
+    public async Task<TemplateLibrarySnapshot> ReloadValidatedAsync(CancellationToken cancellationToken = default)
+    {
+        var root = Root ?? throw new InvalidOperationException("No Template Library is loaded.");
+        TemplateLibrary? candidate = new TemplateLibrary(root);
+        try
+        {
+            var snapshot = await candidate.GetSnapshotAsync(cancellationToken).ConfigureAwait(false);
+            EnsureUsable(snapshot);
+            Replace(candidate, root);
+            candidate = null;
+            return snapshot;
+        }
+        finally
+        {
+            candidate?.Dispose();
+        }
+    }
+
     private static void EnsureUsable(TemplateLibrarySnapshot snapshot)
     {
         if (!snapshot.ScanSucceeded)

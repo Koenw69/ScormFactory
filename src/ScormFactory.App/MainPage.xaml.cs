@@ -16,6 +16,7 @@ public partial class MainPage : ContentPage
     private readonly ProjectAccess _projectAccess;
     private readonly CourseRenderService _courseRenderer = new();
     private readonly TemplateAuthoringPreviewService _templatePreviewService = new();
+    private readonly PackagePublicationService _packagePublicationService = new();
     private readonly ProjectValidator _projectValidator = new();
     private readonly TemplateCatalog _templateCatalog = new();
     private readonly SemaphoreSlim _previewWriteGate = new(1, 1);
@@ -106,6 +107,82 @@ public partial class MainPage : ContentPage
         {
             _templateLibrarySession.Dispose();
         };
+    }
+
+    private async void OnPublishTemplatePackage(object? sender, EventArgs e)
+    {
+        var selected = _selectedTemplateEntry;
+        if (selected is not { IsDraft: true, IsValid: true } || _templateLibrary is null || _workspace.IsBusy)
+            return;
+        if (!await DisplayAlertAsync("Publish disabled template",
+                $"Validate and copy {selected.Identity} as a new exact package identity? Existing versions and course pins will not be replaced.\n\n" +
+                OpenCourseTemplateImpact(selected.Identity) +
+                "\nThe package will remain disabled until you enable it.",
+                "Publish disabled package", "Cancel"))
+            return;
+
+        SetBusy(true);
+        try
+        {
+            await _packagePublicationService.PublishAsync(_templateLibrarySession, selected.Directory,
+                selected.Identity, GetTemplateWorkingContents(selected));
+            await RefreshTemplateExplorerAsync();
+            await RefreshComponentExplorerAsync();
+            SelectTemplateEntry(selected.Identity, isDraft: false);
+            SetStatus($"Published {selected.Identity} disabled. Enable it only after reviewing its validation status.");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not publish template {selected.Identity}: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async void OnToggleTemplateEnabled(object? sender, EventArgs e)
+    {
+        if (_selectedTemplateEntry is not { IsDraft: false } selected || _templateLibrary is null ||
+            _workspace.IsBusy)
+            return;
+        var enabling = !selected.Enabled;
+        if (!await DisplayAlertAsync(enabling ? "Enable template" : "Disable template",
+                $"{(enabling ? "Run local fixture validation and enable" : "Disable")} {selected.Identity}?\n\n" +
+                OpenCourseTemplateImpact(selected.Identity) +
+                "\nThis does not certify browser, accessibility, LMS, or hosting behavior.",
+                enabling ? "Validate and enable" : "Disable", "Cancel"))
+            return;
+        SetBusy(true);
+        try
+        {
+            await _packagePublicationService.SetEnabledAsync(_templateLibrarySession, selected.Identity, enabling);
+            await RefreshTemplateExplorerAsync();
+            await RefreshComponentExplorerAsync();
+            SelectTemplateEntry(selected.Identity, isDraft: false);
+            SetStatus($"{(enabling ? "Enabled" : "Disabled")} {selected.Identity}.");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not change template state for {selected.Identity}: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private string OpenCourseTemplateImpact(TemplatePackageIdentity identity)
+    {
+        var course = _workspace.CurrentProject?.Course;
+        if (course is null) return "No course is open; other projects are not indexed.";
+        var pages = course.Pages.Where(page =>
+                string.Equals(page.TemplateId, identity.Id, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(page.TemplateVersion, identity.Version, StringComparison.Ordinal))
+            .Select(page => page.Id).ToArray();
+        return pages.Length == 0
+            ? "No matching exact-version pages in the open course; other projects are not indexed."
+            : $"Open course pages pinned to this exact version: {string.Join(", ", pages)}.";
     }
 
     private async Task InitializeAsync()
@@ -702,6 +779,11 @@ public partial class MainPage : ContentPage
         TemplateOpenFolderButton.IsEnabled = selectedAvailable && !_workspace.IsBusy;
         TemplateEditButton.IsEnabled = selectedAvailable && selection!.IsValid && !_workspace.IsBusy;
         TemplateValidateButton.IsEnabled = selectedAvailable && selection!.IsValid && !_workspace.IsBusy;
+        TemplatePublishButton.IsEnabled = selectedAvailable && selection!.IsDraft && selection.IsValid &&
+                                          _templateLibrary is not null && !_workspace.IsBusy;
+        TemplateToggleEnabledButton.Text = selection is { IsDraft: false, Enabled: true } ? "Disable" : "Enable";
+        TemplateToggleEnabledButton.IsEnabled = selectedAvailable && selection is { IsDraft: false, IsValid: true } &&
+                                                _templateLibrary is not null && !_workspace.IsBusy;
         TemplateImportButton.IsEnabled = !_workspace.IsBusy;
         AuthoringOpenDocumentButton.IsEnabled = !_workspace.IsBusy;
     }
@@ -869,8 +951,8 @@ public partial class MainPage : ContentPage
         AuthoringWorkspaceTitle.Text = isTemplate ? "Template Designer" : "Component Designer";
         AuthoringOpenDocumentButton.Text = isTemplate ? "Create Template..." : "Create Draft...";
         AuthoringWorkspaceSummary.Text = isTemplate
-            ? "Select a template to preview it. Edit Files opens a disabled working copy; saves do not modify the active library."
-            : "Select a component to preview it. Edit Files opens a disabled working copy.";
+            ? "Edit Files opens an isolated working copy. Publish creates a disabled library package; enable it only after validation."
+            : "Edit Files opens an isolated working copy. Publish creates a disabled library package; dependencies are checked before disabling.";
 
         if (!isTemplate) AuthoringDocumentList.Children.Clear();
         AuthoringDocumentTabs.Children.Clear();
@@ -1024,6 +1106,8 @@ public partial class MainPage : ContentPage
         document.RecordEdit(e.OldTextValue ?? string.Empty, e.NewTextValue ?? string.Empty);
         document.Text = e.NewTextValue ?? string.Empty;
         document.SetDiagnostics(TextDocumentValidation.Validate(document));
+        if (_ideWorkspace.ActiveWorkspace == IdeWorkspace.Component)
+            InvalidateSelectedComponentValidation();
         RenderAuthoringWorkspace(reloadEditor: false);
         RefreshAuthoringPreviewAfterEdit();
     }
@@ -3184,6 +3268,14 @@ public partial class MainPage : ContentPage
         TemplateEditButton.IsEnabled = TemplateValidateButton.IsEnabled =
                 _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template &&
                 _selectedTemplateEntry is { IsValid: true } && !_workspace.IsBusy;
+        TemplatePublishButton.IsEnabled = _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template &&
+                _selectedTemplateEntry is { IsDraft: true, IsValid: true } && _templateLibrary is not null &&
+                !_workspace.IsBusy;
+        TemplateToggleEnabledButton.Text = _selectedTemplateEntry is { IsDraft: false, Enabled: true }
+            ? "Disable" : "Enable";
+        TemplateToggleEnabledButton.IsEnabled = _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template &&
+                _selectedTemplateEntry is { IsDraft: false, IsValid: true } && _templateLibrary is not null &&
+                !_workspace.IsBusy;
         TemplateOpenPreviewButton.IsEnabled =
                 _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template && canOpenTemplatePreview && !_workspace.IsBusy;
         AuthoringUndoButton.IsEnabled = canEditAuthoring && authoringDocument!.CanUndo;
@@ -3197,6 +3289,14 @@ public partial class MainPage : ContentPage
             TemplateExportButton.IsEnabled = templateSelection && selectedTemplate!.IsValid && !_workspace.IsBusy;
         TemplateOpenFolderButton.IsEnabled = templateSelection && !_workspace.IsBusy;
         TemplateImportButton.IsEnabled = _ideWorkspace.ActiveWorkspace == IdeWorkspace.Template && !_workspace.IsBusy;
+        var componentSelection = _ideWorkspace.ActiveWorkspace == IdeWorkspace.Component &&
+                                 _selectedComponent is { IsValid: true };
+        ComponentPublishButton.IsEnabled = componentSelection && _selectedComponent!.IsDraft &&
+                                           _templateLibrary is not null && !_workspace.IsBusy;
+        ComponentToggleEnabledButton.Text = _selectedComponent is { IsDraft: false, Enabled: true }
+            ? "Disable" : "Enable";
+        ComponentToggleEnabledButton.IsEnabled = componentSelection && !_selectedComponent!.IsDraft &&
+                                                 _templateLibrary is not null && !_workspace.IsBusy;
         CourseWorkspaceButton.IsEnabled = TemplateWorkspaceButton.IsEnabled =
             ComponentWorkspaceButton.IsEnabled = !_workspace.IsBusy;
         var canGenerate = isCourseWorkspace && hasProject &&

@@ -19,7 +19,9 @@ public static class ComponentDependencyAnalysis
 
         var packages = snapshot.Packages.Where(item => !Same(item.Identity, component.Identity))
             .Append(component).ToArray();
-        var references = packages.Where(item => item.Dependencies.Any(dependency => Same(dependency, component.Identity)))
+        var references = packages.Where(item =>
+                !Same(item.Identity, component.Identity) &&
+                DependsOn(item, component.Identity, packages, new HashSet<string>(StringComparer.OrdinalIgnoreCase)))
             .Select(item => item.Identity).ToImmutableArray();
         var lines = ImmutableArray.CreateBuilder<string>();
         Visit(component, [component.Identity]);
@@ -56,6 +58,19 @@ public static class ComponentDependencyAnalysis
                 Visit(found, next.ToList());
             }
         }
+    }
+
+    private static bool DependsOn(TemplatePackage package, TemplatePackageIdentity sought,
+        IReadOnlyCollection<TemplatePackage> packages, HashSet<string> visited)
+    {
+        if (!visited.Add(package.Identity.ToString())) return false;
+        foreach (var dependency in package.Dependencies)
+        {
+            if (Same(dependency, sought)) return true;
+            var matches = packages.Where(item => Same(item.Identity, dependency)).Take(2).ToArray();
+            if (matches.Length == 1 && DependsOn(matches[0], sought, packages, visited)) return true;
+        }
+        return false;
     }
 
     private static bool Same(TemplatePackageIdentity left, TemplatePackageIdentity right) =>

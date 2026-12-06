@@ -356,7 +356,7 @@
                                 <x:String>Validation failed</x:String>
                             </Picker.Items>
                         </Picker>
-                        <Grid Grid.Row="3" Padding="6,2" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto"
+                        <Grid Grid.Row="3" Padding="6,2" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto"
                               ColumnSpacing="4" RowSpacing="4">
                             <Button x:Name="AuthoringOpenDocumentButton" Text="Create Template..."
                                 Clicked="OnOpenAuthoringDocument" Margin="8,4" />
@@ -374,6 +374,10 @@
                                     Clicked="OnEditTemplatePackage" IsEnabled="False" />
                             <Button x:Name="TemplateValidateButton" Grid.Row="3" Grid.Column="1" Text="Validate"
                                     Clicked="OnValidateTemplatePackage" IsEnabled="False" />
+                            <Button x:Name="TemplatePublishButton" Grid.Row="4" Text="Publish"
+                                    Clicked="OnPublishTemplatePackage" IsEnabled="False" />
+                            <Button x:Name="TemplateToggleEnabledButton" Grid.Row="4" Grid.Column="1" Text="Enable"
+                                    Clicked="OnToggleTemplateEnabled" IsEnabled="False" />
                         </Grid>
                         <Label x:Name="TemplateExplorerStatus" Grid.Row="4" Padding="8,2" FontSize="10"
                                TextColor="#667085" LineBreakMode="WordWrap" />
@@ -390,7 +394,7 @@
                     <Label Text="Component Explorer" Padding="10,8" FontAttributes="Bold" BackgroundColor="#E8ECF6" />
                     <SearchBar x:Name="ComponentSearch" Grid.Row="1" Placeholder="Search components"
                                TextChanged="OnComponentSearchChanged" />
-                    <Grid Grid.Row="2" Padding="6,2" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto"
+                    <Grid Grid.Row="2" Padding="6,2" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto"
                           ColumnSpacing="4" RowSpacing="4">
                         <Button Text="Create..." Clicked="OnCreateComponent" />
                         <Button x:Name="ComponentDuplicateButton" Grid.Column="1" Text="Duplicate" Clicked="OnDuplicateComponent" />
@@ -400,6 +404,9 @@
                         <Button x:Name="ComponentFolderButton" Grid.Row="2" Grid.Column="1" Text="Open Folder" Clicked="OnOpenComponentFolder" />
                         <Button x:Name="ComponentEditButton" Grid.Row="3" Text="Edit Files" Clicked="OnEditComponent" />
                         <Button x:Name="ComponentValidateButton" Grid.Row="3" Grid.Column="1" Text="Validate" Clicked="OnValidateComponent" />
+                        <Button x:Name="ComponentPublishButton" Grid.Row="4" Text="Publish" Clicked="OnPublishComponent" />
+                        <Button x:Name="ComponentToggleEnabledButton" Grid.Row="4" Grid.Column="1" Text="Enable"
+                                Clicked="OnToggleComponentEnabled" />
                     </Grid>
                     <Label x:Name="ComponentExplorerStatus" Grid.Row="3" Padding="8,2" FontSize="10"
                            TextColor="#667085" LineBreakMode="WordWrap" />

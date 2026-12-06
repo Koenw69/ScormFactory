@@ -12,6 +12,8 @@ public partial class MainPage
     private ComponentEntry? _selectedComponent;
     private TemplateLibrarySnapshot? _componentSnapshot;
     private CancellationTokenSource? _componentRefreshCancellation;
+    private readonly Dictionary<string, string> _componentValidationStatuses =
+        new(StringComparer.OrdinalIgnoreCase);
     private string? _componentPreviewPath;
     private string? _componentPreviewDirectory;
     private readonly List<string> _retiredComponentPreviews = [];
@@ -19,7 +21,7 @@ public partial class MainPage
     private string _componentWorkspaceMode = "Split";
 
     private sealed record ComponentEntry(TemplatePackageIdentity Identity, string Directory, string Name,
-        string Description, bool IsDraft, bool IsValid, string Details);
+        string Description, bool IsDraft, bool IsValid, bool Enabled, string Details);
 
     private async Task RefreshComponentExplorerAsync()
     {
@@ -36,9 +38,12 @@ public partial class MainPage
                 {
                     var details = $"{(package.Enabled ? "Enabled" : "Disabled")}\n" +
                                   ComponentDetails(_componentSnapshot, package) + "\n" +
-                                  (package.MetadataValid ? "Validation required" : string.Join(" ", package.Errors));
+                                  (package.MetadataValid
+                                      ? _componentValidationStatuses.GetValueOrDefault(package.Identity.ToString(),
+                                          "Validation required")
+                                      : string.Join(" ", package.Errors));
                     _componentEntries.Add(new ComponentEntry(package.Identity, package.Directory, package.Name,
-                        package.Description, false, package.MetadataValid, details));
+                        package.Description, false, package.MetadataValid, package.Enabled, details));
                 }
             }
             foreach (var draft in _componentDrafts.GetDrafts())
@@ -54,7 +59,7 @@ public partial class MainPage
                         : ComponentDetails(_componentSnapshot, package));
                 }
                 _componentEntries.Add(new ComponentEntry(draft.Identity, draft.Directory, draft.Name,
-                    draft.Description, true, draft.IsValid, details));
+                    draft.Description, true, draft.IsValid, false, details));
             }
             ComponentExplorerStatus.Text = _componentSnapshot is null
                 ? "Configure a Template Library to preview components. Drafts remain available."
@@ -116,6 +121,12 @@ public partial class MainPage
         ComponentEditButton.IsEnabled = !_workspace.IsBusy &&
             _selectedComponent is { } selected && File.Exists(Path.Combine(selected.Directory, "metadata.json"));
         ComponentFolderButton.IsEnabled = _selectedComponent is not null && !_workspace.IsBusy;
+        ComponentPublishButton.IsEnabled = _selectedComponent is { IsDraft: true, IsValid: true } &&
+                                           _templateLibrary is not null && !_workspace.IsBusy;
+        ComponentToggleEnabledButton.Text = _selectedComponent is { IsDraft: false, Enabled: true }
+            ? "Disable" : "Enable";
+        ComponentToggleEnabledButton.IsEnabled = _selectedComponent is { IsDraft: false, IsValid: true } &&
+                                                 _templateLibrary is not null && !_workspace.IsBusy;
     }
 
     private void OnComponentSearchChanged(object? sender, TextChangedEventArgs e)
@@ -414,6 +425,65 @@ public partial class MainPage
         await RefreshComponentPreviewAsync(CancellationToken.None, useExample: true, writePreview: false);
     }
 
+    private async void OnPublishComponent(object? sender, EventArgs e)
+    {
+        if (_selectedComponent is not { IsDraft: true, IsValid: true } selected ||
+            _templateLibrary is null || _workspace.IsBusy)
+            return;
+        if (!await DisplayAlertAsync("Publish disabled component",
+                $"Validate and copy {selected.Identity} as a new exact package identity? Existing versions will not be replaced.\n\n" +
+                selected.Details + "\nOnly this library's references are known; projects outside the app are not indexed." +
+                "\nThe package will remain disabled until you enable it.",
+                "Publish disabled package", "Cancel"))
+            return;
+        await RunComponentOperationAsync(async () =>
+        {
+            await _packagePublicationService.PublishAsync(_templateLibrarySession, selected.Directory,
+                selected.Identity, ComponentWorkingContents(selected));
+            await RefreshComponentExplorerAsync();
+            await RefreshTemplateExplorerAsync();
+            _selectedComponent = _componentEntries.FirstOrDefault(entry =>
+                !entry.IsDraft && SameComponentIdentity(entry.Identity, selected.Identity));
+            RenderComponentExplorer();
+            SetStatus($"Published {selected.Identity} disabled. Enable it only after reviewing its validation status.");
+        });
+    }
+
+    private async void OnToggleComponentEnabled(object? sender, EventArgs e)
+    {
+        if (_selectedComponent is not { IsDraft: false } selected || _templateLibrary is null ||
+            _workspace.IsBusy)
+            return;
+        var enabling = !selected.Enabled;
+        var prompt = enabling
+            ? $"Run local component rendering validation and enable {selected.Identity}?"
+            : $"Disable {selected.Identity}? Packages that depend on this component will prevent the change.";
+        IReadOnlyList<TemplatePackageIdentity> impact =
+            _componentSnapshot?.Packages.FirstOrDefault(package =>
+                SameComponentIdentity(package.Identity, selected.Identity)) is { } packageToAnalyze &&
+            _componentSnapshot is { } snapshot
+            ? ComponentDependencyAnalysis.Analyze(snapshot, packageToAnalyze).References
+            : Array.Empty<TemplatePackageIdentity>();
+        prompt += "\n\n" + (impact.Count == 0
+            ? "No references are known in this library."
+            : "Known library references: " + string.Join(", ", impact)) +
+                  "\nProjects outside the app are not indexed." +
+                  "\nThis does not certify browser, accessibility, LMS, or hosting behavior.";
+        if (!await DisplayAlertAsync(enabling ? "Enable component" : "Disable component", prompt,
+                enabling ? "Validate and enable" : "Disable", "Cancel"))
+            return;
+        await RunComponentOperationAsync(async () =>
+        {
+            await _packagePublicationService.SetEnabledAsync(_templateLibrarySession, selected.Identity, enabling);
+            await RefreshComponentExplorerAsync();
+            await RefreshTemplateExplorerAsync();
+            _selectedComponent = _componentEntries.FirstOrDefault(entry =>
+                !entry.IsDraft && SameComponentIdentity(entry.Identity, selected.Identity));
+            RenderComponentExplorer();
+            SetStatus($"{(enabling ? "Enabled" : "Disabled")} {selected.Identity}.");
+        });
+    }
+
     private async Task RefreshComponentPreviewAsync(CancellationToken cancellation, bool useExample = false,
         bool writePreview = true)
     {
@@ -453,11 +523,14 @@ public partial class MainPage
             if (!result.Success)
             {
                 ComponentPreviewStatus.Text = string.Join(Environment.NewLine, result.Diagnostics);
+                if (!writePreview)
+                    SetComponentValidationStatus(selected, "Validation failed (local renderer)");
                 return;
             }
             if (!writePreview)
             {
                 ComponentPreviewStatus.Text = "Component example and dependency rendering passed; browser checks not performed.";
+                SetComponentValidationStatus(selected, "Local validation passed; browser checks not performed");
                 return;
             }
             var root = _previewRoot ?? throw new InvalidOperationException("Preview cache is not initialized.");
@@ -495,7 +568,43 @@ public partial class MainPage
         catch (Exception ex)
         {
             ComponentPreviewStatus.Text = $"Component preview failed: {ex.Message}";
+            if (!writePreview)
+                SetComponentValidationStatus(selected, "Validation failed (local renderer)");
         }
+    }
+
+    private void SetComponentValidationStatus(ComponentEntry selected, string status)
+    {
+        _componentValidationStatuses[selected.Identity.ToString()] = status;
+        UpdateComponentEntryDetails(selected, status);
+    }
+
+    private void InvalidateSelectedComponentValidation()
+    {
+        if (_selectedComponent is not { IsDraft: true } selected) return;
+        _componentValidationStatuses.Remove(selected.Identity.ToString());
+        UpdateComponentEntryDetails(selected, "Validation required");
+    }
+
+    private void UpdateComponentEntryDetails(ComponentEntry selected, string validationStatus)
+    {
+        var updated = selected with
+        {
+            Details = $"{(selected.Enabled ? "Enabled" : selected.IsDraft ? "Disabled draft" : "Disabled")}\n" +
+                      (_componentSnapshot is null
+                          ? selected.Details
+                          : ComponentDetails(_componentSnapshot,
+                              _componentSnapshot.Packages.FirstOrDefault(package =>
+                                  SameComponentIdentity(package.Identity, selected.Identity)) ??
+                              TemplatePackageDraftStore.CreatePreviewPackage(selected.Directory, selected.Identity,
+                                  new Dictionary<string, string>()))) +
+                      "\n" + validationStatus
+        };
+        var index = _componentEntries.FindIndex(entry =>
+            entry.IsDraft == selected.IsDraft && SameComponentIdentity(entry.Identity, selected.Identity));
+        if (index >= 0) _componentEntries[index] = updated;
+        if (ReferenceEquals(_selectedComponent, selected)) _selectedComponent = updated;
+        RenderComponentExplorer();
     }
 
     private void OnComponentPreviewNavigating(object? sender, WebNavigatingEventArgs e)

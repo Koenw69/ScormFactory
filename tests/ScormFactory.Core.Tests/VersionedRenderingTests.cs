@@ -153,6 +153,34 @@ public sealed class VersionedRenderingTests : IDisposable
     }
 
     [Fact]
+    public async Task ComponentImpactIncludesTransitiveReferences()
+    {
+        using var library = new TemplateLibrary(_library);
+        var snapshot = await library.GetSnapshotAsync();
+        var accordion = Assert.Single(snapshot.Packages.Where(package =>
+            package.Identity is { Kind: "component", Id: "accordion" }));
+        var steps = Assert.Single(snapshot.Packages.Where(package =>
+            package.Identity is { Kind: "component", Id: "steps" })) with
+        {
+            Dependencies = [accordion.Identity]
+        };
+        var template = Assert.Single(snapshot.Packages.Where(package =>
+            package.Identity is { Kind: "template", Id: "INF-01" })) with
+        {
+            Dependencies = [steps.Identity]
+        };
+        var packages = snapshot.Packages.Select(package =>
+                package.Identity == steps.Identity ? steps :
+                package.Identity == template.Identity ? template : package)
+            .ToImmutableArray();
+        var impacted = ComponentDependencyAnalysis.Analyze(snapshot with { Packages = packages }, accordion)
+            .References;
+
+        Assert.Contains(steps.Identity, impacted);
+        Assert.Contains(template.Identity, impacted);
+    }
+
+    [Fact]
     public async Task ComponentDependencyReportShowsTransitiveDisabledDependency()
     {
         using var library = new TemplateLibrary(_library);
