@@ -50,6 +50,24 @@ Use the corresponding Phase 0 package examples and metadata in `Samples/Template
 of truth for exact JSON shapes. Components and templates are rendered in dependency order, and their
 local CSS/JavaScript is deduplicated by resource name and contents.
 
+## Designer workflow
+
+Select a template or component and choose **Edit Files** to work on an isolated draft. Use **New Version**
+when the intended identity already exists in the library; publication does not overwrite existing
+identities. Changes, including unsaved editor buffers, can be previewed without changing the library.
+Switching workspaces preserves open documents; selecting a different package closes the previous
+package's documents after Save/Discard/Cancel for unsaved edits.
+
+Use **Validate** for local diagnostics and **Publish** to validate and copy a draft into the library as
+a disabled new exact identity. Select that library entry and choose **Enable** to validate and enable it.
+Disabling a component is blocked when enabled library packages depend on it. Template impact covers
+exact-version references in the open course; component impact covers known library references. Other
+projects are not indexed. These checks do not certify browser, accessibility or LMS behavior.
+
+To try an enabled template in a course, use a schema `1.1` project and set the page's `templateId` and
+`templateVersion` to its exact published identity. Preview and generate the course, then export its
+SCORM package. Existing project pins are not automatically changed.
+
 ## Content schemas and Scriban
 
 Content schemas must declare JSON Schema Draft 2020-12. `$ref` may point only to a local fragment in the
@@ -88,6 +106,8 @@ not proof that the checks were performed. Recompute the fingerprint and rerun th
 package, dependency, theme, layout, runtime or library configuration change. Refresh the evidence in all
 template packages only after checking the final library snapshot. Renderer changes also require rerunning
 checks even though the current fingerprint does not include the application version.
+Local validation and enablement do not create this evidence. An enabled valid template with missing or
+stale evidence may still render in an explicitly pinned course while being excluded from the catalogue.
 
 Use **Tools > Export Template Catalogue...** to save the current eligible catalogue as JSON. In addition
 to the original template identity, description, schema and dependency fields, it includes supported project

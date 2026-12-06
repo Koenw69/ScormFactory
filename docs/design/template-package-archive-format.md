@@ -36,6 +36,10 @@ Import always sets `enabled` to `false` and discards any validation evidence. Im
 content requires an explicit confirmation; the imported package remains an isolated draft and is not
 activated or written to the configured library.
 
+To activate an imported draft, explicitly publish it as a new, non-colliding identity, then select the
+published library entry and enable it separately after local validation. Neither operation creates
+browser validation evidence; see the [authoring guide](../template-library-authoring.md).
+
 The application still treats template HTML and JavaScript as trusted author content. The archive
 wrapper prevents path traversal and resource-exhaustion attacks during package extraction; it does not
 sandbox code that a trusted author later enables and uses in a course.

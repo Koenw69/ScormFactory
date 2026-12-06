@@ -1,5 +1,7 @@
+using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Xml.Linq;
 using ScormFactory.Core;
 using Xunit;
 
@@ -60,6 +62,71 @@ public sealed class PackagePublicationServiceTests : IDisposable
                 item => item.GetProperty("id").GetString() == identity.Id);
         await Assert.ThrowsAsync<IOException>(() => service.PublishAsync(session, draft.Directory, identity));
         Assert.Contains("<!-- working buffer -->", File.ReadAllText(Path.Combine(publishedDirectory, htmlPath)));
+    }
+
+    [Fact]
+    public async Task EditedTemplatePreviewPublishesAndRendersInExactVersionCourse()
+    {
+        using var session = new TemplateLibrarySession();
+        await session.LoadValidatedAsync(_libraryRoot);
+        var snapshot = await session.Library!.GetSnapshotAsync();
+        var source = snapshot.Packages.Single(package =>
+            package.Identity is { Kind: "template", Id: "INF-01", Version: "1.0.0" });
+        var originalValidation = (await session.Library.GetValidationResultsAsync())
+            .Single(result => result.Identity.Id == "INF-02");
+        Assert.True(originalValidation.Eligible, string.Join("; ", originalValidation.Errors));
+        var sourceHtml = await File.ReadAllTextAsync(Path.Combine(source.Directory, "page.sbn"));
+        var drafts = new TemplatePackageDraftStore(Path.Combine(_root, "drafts"));
+        var draft = await drafts.CreateVersionAsync(source.Directory, source.Identity, "1.0.1");
+        var editedHtml = sourceHtml.Replace("<h1>", "<h1>Test: ", StringComparison.Ordinal);
+        Assert.NotEqual(sourceHtml, editedHtml);
+        var overlay = new Dictionary<string, string> { ["page.sbn"] = editedHtml };
+        var example = await File.ReadAllTextAsync(Path.Combine(draft.Directory, "examples", "standard.json"));
+
+        var draftPreview = new TemplateAuthoringPreviewService().Render(
+            snapshot, draft.Directory, draft.Identity, overlay, example);
+        Assert.True(draftPreview.Success, string.Join("; ", draftPreview.Diagnostics));
+        Assert.Contains("Test: Welcome", draftPreview.Html);
+        Assert.Equal(sourceHtml, await File.ReadAllTextAsync(Path.Combine(source.Directory, "page.sbn")));
+        Assert.Equal(sourceHtml, await File.ReadAllTextAsync(Path.Combine(draft.Directory, "page.sbn")));
+
+        var publication = new PackagePublicationService();
+        await publication.PublishAsync(session, draft.Directory, draft.Identity, overlay);
+        var unrelatedValidation = (await session.Library!.GetValidationResultsAsync())
+            .Single(result => result.Identity.Id == "INF-02");
+        Assert.False(unrelatedValidation.Eligible);
+        Assert.Contains(unrelatedValidation.Errors, error => error.Contains("stale"));
+        await publication.SetEnabledAsync(session, draft.Identity, enabled: true);
+        var newValidation = (await session.Library!.GetValidationResultsAsync())
+            .Single(result => result.Identity == draft.Identity);
+        Assert.False(newValidation.Eligible);
+        Assert.Contains(newValidation.Errors, error => error.Contains("evidence"));
+
+        var json = JsonNode.Parse(await File.ReadAllTextAsync(
+            Path.Combine(AppContext.BaseDirectory, "Samples", "sample-inf01-course.json")))!.AsObject();
+        json["pages"]![0]!["templateVersion"] = "1.0.1";
+        var courseJson = json.ToJsonString();
+        var preview = await new CourseRenderService().RenderAsync(courseJson, _libraryRoot);
+        var output = Path.Combine(_root, "output");
+        Directory.CreateDirectory(output);
+        var generated = await new CourseGenerator().GenerateAsync(courseJson, _libraryRoot, output);
+        Assert.True(preview.Success, string.Join("; ", preview.Errors));
+        Assert.True(generated.Success, string.Join("; ", generated.Errors));
+        Assert.Contains("Test: Welcome", preview.Pages[0].Html);
+        Assert.Equal(preview.Pages[0].Html, await File.ReadAllTextAsync(generated.IndexPath!));
+
+        var zip = Path.Combine(output, "course.zip");
+        Scorm12Packager.CreatePackage(generated.VersionFolder!, zip);
+        using var archive = ZipFile.OpenRead(zip);
+        using var htmlStream = archive.GetEntry("index.html")!.Open();
+        using var htmlReader = new StreamReader(htmlStream);
+        Assert.Contains("Test: Welcome", await htmlReader.ReadToEndAsync());
+        using var manifestStream = archive.GetEntry("imsmanifest.xml")!.Open();
+        var manifest = XDocument.Load(manifestStream);
+        XNamespace imscp = "http://www.imsproject.org/xsd/imscp_rootv1p1p2";
+        var resource = manifest.Root!.Element(imscp + "resources")!.Element(imscp + "resource")!;
+        Assert.Equal("index.html", resource.Attribute("href")!.Value);
+        Assert.Equal(sourceHtml, await File.ReadAllTextAsync(Path.Combine(source.Directory, "page.sbn")));
     }
 
     [Fact]

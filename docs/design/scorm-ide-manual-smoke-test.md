@@ -150,6 +150,10 @@ attributed to a specific run.
 
 ## Versioned template library acceptance
 
+- [ ] Complete an end-to-end authoring flow: create a new template version, edit its markup, schema
+      and example, preview unsaved changes, create and reference a component, and validate both.
+      Review impact, publish and enable the required packages, pin the template's exact version in a
+      schema `1.1` course, then preview, generate and export a SCORM 1.2 ZIP.
 - [ ] Select the complete `Samples/TemplateLibrary` folder in Application Settings and confirm the IDE reports
       all five enabled templates and their dependencies.
 - [ ] Select an empty, missing, or malformed library and confirm a useful error appears and the previously

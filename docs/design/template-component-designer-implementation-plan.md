@@ -463,6 +463,19 @@ Windows/MAUI UI acceptance remains a manual test; publication is still a later p
 - Tests: full available Core and JavaScript suites; Windows build/smoke tests; generated HTML and SCORM
   ZIP inspection; no assertion of LMS certification without a real LMS test.
 
+#### Phase 6 implementation status
+
+- Automated regressions exercise existing legacy and versioned sample projects, all five supplied
+  templates, preview/export parity and SCORM ZIP/manifest contents. An authoring-to-course test
+  previews an unsaved template edit, publishes and enables its new exact version, and checks course
+  preview, generated HTML and packaged output. It also checks that publishing can stale evidence for
+  an unrelated template.
+- README and authoring guidance describe publication, separate enablement, package selection,
+  evidence limitations and the actual scope of impact reporting.
+- Windows and Mac Catalyst builds and desktop smoke tests, browser/accessibility verification and
+  real-LMS acceptance remain manual and unverified. The smoke-test checklist remains unchecked until
+  specific platform runs are recorded.
+
 ## 11. Testing strategy and Definition of Done mapping
 
 Automated tests should target UI-independent Core/document services wherever possible. Use temporary
