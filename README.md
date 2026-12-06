@@ -101,15 +101,20 @@ The Template Designer provides a searchable, filterable view of discovered templ
 app-owned draft packages. Create, duplicate, new-version, import, and export operations work on
 disabled drafts and do not modify the active library. Imported executable packages require confirmation,
 are structurally checked, and lose any imported `validation.json`; see the
-[template package archive format](docs/design/template-package-archive-format.md). Enablement and
-publication remain explicit later-phase operations.
+[template package archive format](docs/design/template-package-archive-format.md). **Edit Files** opens
+an isolated working copy. **Publish** validates and copies a new exact identity, including unsaved
+editor buffers, into the library disabled; it never replaces an existing version. Select the published
+library entry and use **Enable** to run local fixture validation and enable it separately.
 
 The Component Designer discovers components and their known library references. Component packages can
 be created, duplicated, versioned, imported, exported and edited as disabled drafts. Preview renders
 example or custom parameters through the existing renderer, either in an isolated host or a compatible
 template's standard example. The Validate action checks rendering and dependencies; it does not certify
 browser, accessibility or LMS behavior. Preview JavaScript is trusted author code and is not sandboxed.
-Component publication and editing of shared runtime or theme packages are not yet provided.
+Component publication and enablement follow the same separate, validated steps; enabled library packages
+that depend on a component block disabling it. Editing shared runtime or theme packages is not provided.
+Template impact identifies exact-version pages in the open course; component impact reports known library
+references. Other projects are not indexed, so these summaries are not a complete project inventory.
 
 Choose **Tools > Export Template Catalogue...** to save the current machine-readable catalogue as JSON;
 the application reports how many templates were exported. The catalogue includes a schema and example
@@ -126,8 +131,10 @@ evidence records limited browser and mock SCORM API checks, not a real LMS accep
 Evidence is a **trusted author assertion**, not proof: protect the library from untrusted writers,
 perform the stated checks, and refresh evidence after library or renderer changes. The fingerprint
 tracks package and library configuration contents, not the application version. Changes to those files
-invalidate the sample evidence. Catalogue eligibility does not replace target-LMS or desktop acceptance
-testing.
+can invalidate evidence even for unrelated templates. Local validation and enablement do not create
+browser evidence. An enabled valid template can render in an explicitly pinned course even if missing or
+stale evidence excludes it from the catalogue. Catalogue eligibility does not replace target-LMS or desktop
+acceptance testing.
 The export does not include application settings or library file paths. Package descriptions, schemas
 and examples are authored library content and are included verbatim; library authors must keep secrets
 and private paths out of those fields before sharing a catalogue.
@@ -237,13 +244,13 @@ stable accessibility/test identifiers; the JSON search and editor expose accessi
 and unsaved status is distinguished by text and color. Syntax coloring is not available in this control
 and is deferred until a compatible editor can be validated for both supported desktop targets.
 
-The activity bar also offers Template and Component workspaces. In these early workspaces **Create Draft**
-copies a selected UTF-8 text file into the app's local authoring drafts; Save writes only that draft, not
-the original library or course project. Open tabs and unsaved edits remain in memory when switching
-workspaces. JSON and JSON Schema files receive JSON syntax diagnostics, not full package or schema
-validation. Draft package discovery, publishing, and designer preview are not yet implemented. The
-current plain-text control has no syntax highlighting; the proposed Windows WebView editor prototype
-and desktop checks remain pending.
+The activity bar also offers Template and Component workspaces. Save writes authoring files to the
+app's local drafts, not the original library or course project. Open tabs and unsaved edits remain in
+memory when switching workspaces. Selecting a different package closes the previous package's tabs
+after a Save/Discard/Cancel decision for unsaved edits; Cancel or a failed save keeps the old selection.
+JSON and JSON Schema files receive JSON syntax diagnostics in the editor; package validation is a separate
+action. The current plain-text control has no syntax highlighting; the proposed Windows WebView editor
+prototype and desktop checks remain pending.
 
 The embedded learner preview uses the same Core course renderer as export, with page navigation, explicit
 refresh, a short debounce after valid edits, desktop/tablet/mobile viewport widths, zoom, and an explicit
